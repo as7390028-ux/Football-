@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 type Row = Record<string, any> & { $id: string };
 type Tab = "overview" | "leagues" | "teams" | "fixtures" | "models";
@@ -58,6 +58,7 @@ export default function Home() {
   const [teams,setTeams]=useState<Row[]>([]);
   const [matches,setMatches]=useState<Row[]>([]);
   const [selectedMatch,setSelectedMatch]=useState<Row|null>(null);
+  const matchDetailRef=useRef<HTMLDivElement|null>(null);
   const [matchStats,setMatchStats]=useState<Row[]>([]);
   const [matchStatsBusy,setMatchStatsBusy]=useState(false);
   const [matchStatsError,setMatchStatsError]=useState("");
@@ -105,6 +106,8 @@ export default function Home() {
   },[]);
 
   useEffect(()=>{ if(selected) loadCompetition(selected); },[selected,loadCompetition]);
+  useEffect(()=>{ if(selectedMatch) matchDetailRef.current?.scrollIntoView({behavior:"smooth",block:"start"}); },[selectedMatch]);
+
   const openMatch = async (match: Row) => {
     setSelectedMatch(match); setMatchStats([]); setMatchStatsError(""); setMatchStatsBusy(true);
     try {
@@ -136,12 +139,13 @@ export default function Home() {
       {tab==="leagues"&&<section className="card"><div className="cardhead"><h2>League tables</h2><select value={selected} onChange={e=>setSelected(e.target.value)}>{competitions.map(c=><option key={c.$id} value={c.$id}>{c.name}</option>)}</select></div><p className="small">{selectedName} · {busy?"Loading…":`${standings.length} standings rows`}</p><div className="tablewrap"><table><thead><tr>{["#","Club","P","W","D","L","GF","GA","GD","Pts"].map((x,i)=><th className={i>1?"num":""} key={x}>{x}</th>)}</tr></thead><tbody>{standings.length?standings.map((x,i)=><tr key={x.$id}><td>{i+1}</td><td className="team">{teamNames[x.team_id]||x.team_id}</td>{["played","won","drawn","lost","goals_for","goals_against","goal_difference","points"].map(k=><td className="num" key={k}>{fmt(x[k])}</td>)}</tr>):<tr><td colSpan={10} className="muted">No standings available for this competition.</td></tr>}</tbody></table></div></section>}
       {tab==="teams"&&<section className="card"><div className="cardhead"><h2>Team statistics</h2><select value={selected} onChange={e=>setSelected(e.target.value)}>{competitions.map(c=><option key={c.$id} value={c.$id}>{c.name}</option>)}</select></div><p className="muted">2026/27 home and away performance. Missing xG values remain unavailable.</p><div className="tablewrap"><table><thead><tr>{["Team","Home P","Home GF","Home GA","Away P","Away GF","Away GA","Home xG","Home xGA","Away xG","Away xGA"].map((x,i)=><th className={i?"num":""} key={x}>{x}</th>)}</tr></thead><tbody>{teamStats.map(x=><tr key={x.$id}><td className="team">{teamNames[x.team_id]||x.team_id}</td>{["home_played","home_goals_for","home_goals_against","away_played","away_goals_for","away_goals_against","home_xg","home_xga","away_xg","away_xga"].map(k=><td className="num" key={k}>{fmt(x[k])}</td>)}</tr>)}{!teamStats.length&&<tr><td colSpan={11} className="muted">No team statistics found.</td></tr>}</tbody></table></div></section>}
       {tab==="fixtures"&&<section className="card"><div className="cardhead"><h2>Fixtures & results</h2><select value={selected} onChange={e=>setSelected(e.target.value)}>{competitions.map(c=><option key={c.$id} value={c.$id}>{c.name}</option>)}</select></div><p className="small">{matches.length} records · {selectedName} · newest first. Select a match to open its details.</p>
-        {selectedMatch&&<div className="matchdetail">
+        <div className="tablewrap"><table><thead><tr><th>Date</th><th>Home</th><th className="num">Score</th><th>Away</th><th>Status</th></tr></thead><tbody>{matches.map(m=><tr key={m.$id}><td>{escDate(m.kickoff_at)}</td><td>{teamNames[m.home_team_id]||m.home_team_id}</td><td className="num">{fmt(m.home_score)} – {fmt(m.away_score)}</td><td>{teamNames[m.away_team_id]||m.away_team_id}</td><td><button className="matchopen" onClick={()=>openMatch(m)}>Details ↗</button></td></tr>)}{!matches.length&&<tr><td colSpan={5} className="muted">No fixtures found.</td></tr>}        {selectedMatch&&<div className="matchdetail" ref={matchDetailRef}>
           <div className="cardhead"><h2>Match details</h2><button className="matchopen" onClick={()=>setSelectedMatch(null)}>Close ×</button></div>
           <div className="matchscore"><span>{teamNames[selectedMatch.home_team_id]||selectedMatch.home_team_id}</span><b>{fmt(selectedMatch.home_score)} – {fmt(selectedMatch.away_score)}</b><span>{teamNames[selectedMatch.away_team_id]||selectedMatch.away_team_id}</span></div>
           <p className="small">{escDate(selectedMatch.kickoff_at)} · {fmt(selectedMatch.status)}</p>
           {matchStatsBusy?<p className="muted">Loading match statistics…</p>:matchStatsError?<div className="notice">{matchStatsError}</div>:<div className="tablewrap"><table><thead><tr><th>Team</th><th className="num">xG</th><th className="num">xGA</th><th className="num">Shots</th><th className="num">On target</th><th className="num">Possession</th></tr></thead><tbody>{matchStats.map(s=><tr key={s.$id}><td className="team">{teamNames[s.team_id]||s.team_id}</td><td className="num">{fmt(s.xg)}</td><td className="num">{fmt(s.xga)}</td><td className="num">{fmt(s.shots)}</td><td className="num">{fmt(s.shots_on_target)}</td><td className="num">{s.possession===null||s.possession===undefined?"—":fmt(s.possession)+"%"}</td></tr>)}</tbody></table></div>}
-        </div>}<div className="tablewrap"><table><thead><tr><th>Date</th><th>Home</th><th className="num">Score</th><th>Away</th><th>Status</th></tr></thead><tbody>{matches.map(m=><tr key={m.$id}><td>{escDate(m.kickoff_at)}</td><td>{teamNames[m.home_team_id]||m.home_team_id}</td><td className="num">{fmt(m.home_score)} – {fmt(m.away_score)}</td><td>{teamNames[m.away_team_id]||m.away_team_id}</td><td><button className="matchopen" onClick={()=>openMatch(m)}>Details ↗</button></td></tr>)}{!matches.length&&<tr><td colSpan={5} className="muted">No fixtures found.</td></tr>}</tbody></table></div>
+        </div>}
+        </tbody></table></div>
 
         </section>}
       {tab==="models"&&<section className="grid">
