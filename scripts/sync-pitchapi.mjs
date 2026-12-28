@@ -31,6 +31,12 @@ const targets = [
   { key: "saudi-pro-league", names: ["Saudi Pro League", "Saudi Professional League"], countries: ["SA", "KSA", "SAU"] },
 ];
 
+const competitionKey = process.env.COMPETITION_KEY;
+const selectedTargets = competitionKey ? targets.filter((target) => target.key === competitionKey) : targets;
+if (competitionKey && selectedTargets.length !== 1) {
+  throw new Error(`Unknown COMPETITION_KEY: ${competitionKey}`);
+}
+
 const db = encodeURIComponent(APPWRITE_DATABASE_ID);
 const tablePath = (table) => `/tablesdb/${db}/tables/${table}`;
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -125,7 +131,7 @@ async function setPublicRead(table) {
 }
 
 async function main() {
-  console.log(`Starting PitchAPI sync for season ${SEASON_TARGET}.`);
+  console.log(`Starting PitchAPI sync for season ${SEASON_TARGET}${competitionKey ? `, competition ${competitionKey}` : " (all competitions)"}.`);
   const catalogueResponse = await pitch("/leagues");
   const catalogue = catalogueResponse.data?.leagues || [];
   if (!Array.isArray(catalogue)) throw new Error("Unexpected PitchAPI league catalogue response.");
@@ -133,7 +139,7 @@ async function main() {
   const totals = { competitions: 0, teams: 0, matches: 0, created: 0, updated: 0, skippedLeagues: 0 };
   const aggregateByCompetition = new Map();
 
-  for (const target of targets) {
+  for (const target of selectedTargets) {
     const league = pickLeague(catalogue, target);
     if (!league) {
       totals.skippedLeagues += 1;
