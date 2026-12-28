@@ -26,6 +26,11 @@ on:
         required: true
         type: number
         default: 0
+      refresh_existing:
+        description: "Re-fetch existing match rows to repair previously imported statistics"
+        required: true
+        type: boolean
+        default: true
   schedule:
     - cron: "35 3 * * *"
 
@@ -55,4 +60,5 @@ jobs:
           FOOTBALL_SEASON: 2026/2027
           COMPETITION_KEY: ${{ matrix.competition }}
           DAYS_BACK: ${{ github.event_name == 'schedule' && '14' || inputs.days_back }}
+          FORCE_REFRESH: ${{ github.event_name == 'workflow_dispatch' && inputs.refresh_existing && 'true' || 'false' }}
         run: node scripts/sync-match-stats.mjs
