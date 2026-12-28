@@ -123,14 +123,22 @@ function numeric(value) {
   return Number.isInteger(value) ? value : null;
 }
 
-function fixtureKey(match) {
+function fixtureKey(match, ignoreKickoffDate = false) {
   const normalizeTeamId = (value) => String(value || "").replace(/^[^_]+_/, "");
   const home = normalizeTeamId(match.home_team?.id || match.home_team_id);
   const away = normalizeTeamId(match.away_team?.id || match.away_team_id);
+  if (!home || !away) return null;
+
+  // In these 18-team double round-robin leagues, each ordered home/away
+  // pairing occurs once per season. Ignore kickoff date so postponements
+  // and rescheduled dates still resolve to the same fixture.
+  if (ignoreKickoffDate) return `${home}|${away}`;
+
   const kickoff = match.time_utc || match.kickoff_at || match.date;
-  if (!home || !away || !kickoff) return null;
-  const day = new Date(kickoff).toISOString().slice(0, 10);
-  return `${home}|${away}|${day}`;
+  if (!kickoff) return null;
+  const timestamp = new Date(kickoff).getTime();
+  if (!Number.isFinite(timestamp)) return null;
+  return `${home}|${away}|${new Date(timestamp).toISOString().slice(0, 10)}`;
 }
 
 function matchQuality(match) {
@@ -140,24 +148,33 @@ function matchQuality(match) {
   return (scored ? 4 : 0) + (finished ? 2 : 0) + (match.time_utc || match.kickoff_at ? 1 : 0);
 }
 
-function deduplicateMatches(input, label) {
+function kickoffTimestamp(match) {
+  const value = match.time_utc || match.kickoff_at || match.date;
+  const timestamp = value ? new Date(value).getTime() : 0;
+  return Number.isFinite(timestamp) ? timestamp : 0;
+}
+
+function deduplicateMatches(input, label, ignoreKickoffDate = false) {
   const chosen = new Map();
   let duplicates = 0;
   for (const match of input) {
-    const key = fixtureKey(match);
+    const key = fixtureKey(match, ignoreKickoffDate);
     if (!key) continue;
     const previous = chosen.get(key);
     if (!previous) chosen.set(key, match);
     else {
       duplicates += 1;
-      if (matchQuality(match) > matchQuality(previous)) chosen.set(key, match);
+      const qualityDifference = matchQuality(match) - matchQuality(previous);
+      if (qualityDifference > 0 || (qualityDifference === 0 && kickoffTimestamp(match) > kickoffTimestamp(previous))) {
+        chosen.set(key, match);
+      }
     }
   }
   console.log(`${label}: ${duplicates} duplicate fixture records removed; ${chosen.size} unique fixtures retained.`);
   return [...chosen.values()];
 }
 
-async function removeStoredDuplicates(competitionId, season) {
+async function removeStoredDuplicates(competitionId, season, ignoreKickoffDate = false) {
   const query = (attribute, value) => JSON.stringify({ method: "equal", attribute, values: [value] });
   const stored = [];
   let offset = 0;
@@ -175,7 +192,7 @@ async function removeStoredDuplicates(competitionId, season) {
   }
   const groups = new Map();
   for (const row of stored) {
-    const key = fixtureKey(row);
+    const key = fixtureKey(row, ignoreKickoffDate);
     if (!key) continue;
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(row);
@@ -225,7 +242,8 @@ async function main() {
     const matches = matchesResponse.data?.matches || [];
     if (!Array.isArray(matches)) throw new Error(`Unexpected match list for ${league.name}.`);
 
-    const uniqueMatches = deduplicateMatches(matches, league.name);
+    const stableFixtureIdentity = ["super-lig", "saudi-pro-league"].includes(target.key);
+    const uniqueMatches = deduplicateMatches(matches, league.name, stableFixtureIdentity);
     // These 18-club domestic leagues use a 34-round, 306-match format.
     if (["super-lig", "saudi-pro-league"].includes(target.key)) {
       const uniqueTeamIds = new Set(
@@ -348,7 +366,7 @@ async function main() {
     }
 
     if (["super-lig", "saudi-pro-league"].includes(target.key)) {
-      await removeStoredDuplicates(league.id, season);
+      await removeStoredDuplicates(league.id, season, true);
     }
     console.log(`${league.name} (${season}): ${uniqueMatches.length} unique fixtures/results from ${matches.length} provider records, ${teamsSeen.size} teams.`);
   }
