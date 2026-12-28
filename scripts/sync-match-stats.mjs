@@ -6,6 +6,7 @@ const SEASON=process.env.FOOTBALL_SEASON||"2026/2027";
 const COMP=process.env.COMPETITION_KEY||"all";
 const DAYS=Math.max(0,Number(process.env.DAYS_BACK||0));
 const MAX=Math.max(1,Number(process.env.MAX_MATCHES||4000));
+const FORCE_REFRESH=String(process.env.FORCE_REFRESH||"false").toLowerCase()==="true";
 if(!AK||!PK) throw Error("Missing Appwrite or PitchAPI GitHub Actions secret.");
 const ah={"Content-Type":"application/json","X-Appwrite-Project":PROJECT,"X-Appwrite-Key":AK,"X-Appwrite-Response-Format":"2.8.0"};
 const ph={"X-API-KEY":PK};
@@ -57,10 +58,21 @@ function fullPeriod(periods){
 }
 function xg(groups,side){
  const g=groups.find(x=>/expectedgoals|xg/.test(norm(x.group_name)));if(!g)return null;
- const items=g.items||[];const total=items.find(i=>/total|overall/.test(norm(i.key)+" "+norm(i.title)));
- if(total)return number(total[side]);
- const values=items.map(i=>number(i[side])).filter(v=>v!==null);
- return values.length?values.reduce((a,b)=>a+b,0):null;
+ const items=g.items||[];
+ // Use one explicit total xG metric only. Never add every item in an xG group:
+ // providers may include xGOT, penalties, or other breakdowns in the same group.
+ const isExactXg=i=>{
+  const key=norm(i.key),title=norm(i.title);
+  return ["xg","expectedgoals","totalxg","totalexpectedgoals"].includes(key)||
+         ["xg","expectedgoals","totalxg","totalexpectedgoals"].includes(title);
+ };
+ const exact=items.find(isExactXg);
+ if(exact)return number(exact[side]);
+ const totals=items.filter(i=>/total|overall/.test(norm(i.key)+" "+norm(i.title)));
+ if(totals.length===1)return number(totals[0][side]);
+ // A single unambiguous item is safe; multiple unlabelled values are not.
+ if(items.length===1)return number(items[0][side]);
+ return null;
 }
 function metric(items,side,regexes){
  const i=items.find(v=>regexes.some(re=>re.test(norm(v.key))||re.test(norm(v.title))));
@@ -89,7 +101,7 @@ async function syncCompetition(compId,existingByKey){
  console.log(compId+": "+matches.length+" fixtures; "+eligible.length+" completed matches selected.");
  const agg=new Map(),tot={processed:0,created:0,updated:0,unavailable:0,checkpoint_skipped:0};
  for(const m of eligible){
-  if(DAYS===0&&m.home_team_id&&m.away_team_id&&existingByKey.has(String(m.provider_id)+"|"+String(m.home_team_id))&&existingByKey.has(String(m.provider_id)+"|"+String(m.away_team_id))){
+  if(!FORCE_REFRESH&&DAYS===0&&m.home_team_id&&m.away_team_id&&existingByKey.has(String(m.provider_id)+"|"+String(m.home_team_id))&&existingByKey.has(String(m.provider_id)+"|"+String(m.away_team_id))){
    for(const teamId of [m.home_team_id,m.away_team_id]){
     const saved=existingByKey.get(String(m.provider_id)+"|"+String(teamId));
     const key=String(teamId)+"|"+saved.venue,a=agg.get(key)||{team:teamId,venue:saved.venue,xg:0,xga:0,nxg:0,nxga:0};
@@ -153,7 +165,7 @@ async function main(){
  const comps=await list("competitions",[q("season",SEASON)]);
  const selected=comps.filter(c=>COMP==="all"||c.code===COMP);
  if(!selected.length)throw Error("No competition found for "+COMP+" / "+SEASON);
- console.log("Starting match stats sync: "+selected.length+" competitions; days_back="+(DAYS||"all")+".");
+ console.log("Starting match stats sync: "+selected.length+" competitions; days_back="+(DAYS||"all")+"; force_refresh="+FORCE_REFRESH+".");
  const existingRows=await list("team_match_stats");
  const existingByKey=new Map(existingRows.map(r=>[String(r.match_id)+"|"+String(r.team_id),r]));
  console.log("Loaded "+existingByKey.size+" existing match/team rows for checkpoint resume.");
