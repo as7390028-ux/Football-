@@ -3,9 +3,7 @@ const projectId = process.env.APPWRITE_PROJECT_ID || "6b320dfa00059300888a";
 const databaseId = process.env.APPWRITE_DATABASE_ID || "6b320eaf0007e1c5e91a";
 const apiKey = process.env.APPWRITE_API_KEY;
 
-if (!apiKey) {
-  throw new Error("Missing APPWRITE_API_KEY GitHub Actions secret.");
-}
+if (!apiKey) throw new Error("Missing APPWRITE_API_KEY GitHub Actions secret.");
 
 const headers = {
   "Content-Type": "application/json",
@@ -20,26 +18,43 @@ async function request(path, options = {}) {
     headers: { ...headers, ...(options.headers || {}) },
   });
   const body = await response.json().catch(() => ({}));
-
   if (!response.ok) {
-    const error = new Error(body.message || `Appwrite request failed: HTTP ${response.status}`);
-    error.code = body.code;
+    const error = new Error(body.message || `Appwrite HTTP ${response.status}`);
     error.status = response.status;
     throw error;
   }
   return body;
 }
 
-async function main() {
-  const tablePath = `/tablesdb/${encodeURIComponent(databaseId)}/tables/competitions`;
+const db = encodeURIComponent(databaseId);
+const tableId = "competitions";
+const tablePath = `/tablesdb/${db}/tables/${tableId}`;
 
+async function main() {
+  let tableExists = true;
   try {
     await request(tablePath);
-    console.log("Table 'competitions' already exists. No changes made.");
-    return;
+    console.log("Table competitions already exists.");
   } catch (error) {
     if (error.status !== 404) throw error;
+    tableExists = false;
   }
+
+  if (!tableExists) {
+    await request(`/tablesdb/${db}/tables`, {
+      method: "POST",
+      body: JSON.stringify({
+        tableId,
+        name: "Competitions",
+        permissions: [],
+        rowSecurity: false,
+      }),
+    });
+    console.log("Created table competitions.");
+  }
+
+  const current = await request(`${tablePath}/columns`);
+  const existing = new Set((current.columns || []).map((column) => column.key));
 
   const columns = [
     { key: "provider_id", type: "varchar", size: 64, required: true },
@@ -50,19 +65,26 @@ async function main() {
     { key: "active", type: "boolean", required: true, default: true },
   ];
 
-  const created = await request(`/tablesdb/${encodeURIComponent(databaseId)}/tables`, {
-    method: "POST",
-    body: JSON.stringify({
-      tableId: "competitions",
-      name: "Competitions",
-      columns,
-      permissions: [],
-    }),
-  });
+  for (const column of columns) {
+    if (existing.has(column.key)) {
+      console.log(`Column ${column.key} already exists; skipping.`);
+      continue;
+    }
+    const payload = {
+      key: column.key,
+      required: column.required,
+    };
+    if (column.type === "varchar") payload.size = column.size;
+    if (column.type === "boolean") payload.default = column.default;
 
-  console.log(`Created table: ${created.$id || "competitions"}`);
-  console.log("Columns created: provider_id, name, country, code, season, active");
-  console.log("No rows were read, inserted, updated, or deleted.");
+    await request(`${tablePath}/columns/${column.type}`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+    console.log(`Created column ${column.key}.`);
+  }
+
+  console.log("Setup complete. No rows were read, inserted, updated, or deleted.");
 }
 
 main().catch((error) => {
