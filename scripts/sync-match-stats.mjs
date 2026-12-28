@@ -68,8 +68,8 @@ function parse(data){
  const groups=p.groups||[],items=groups.flatMap(g=>g.items||[]);
  const side=s=>({
   xg:xg(groups,s),
-  shots:metric(items,s,[/totalshots/,/^shots$/]),
-  shots_on_target:metric(items,s,[/shotsontarget/,/ontarget/]),
+  shots:(()=>{const v=metric(items,s,[/totalshots/,/^shots$/]);return v===null?null:Math.round(v)})(),
+  shots_on_target:(()=>{const v=metric(items,s,[/shotsontarget/,/ontarget/]);return v===null?null:Math.round(v)})(),
   possession:metric(items,s,[/possession/])
  });
  return {home:side("home"),away:side("away")};
