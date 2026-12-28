@@ -42,7 +42,9 @@ async function list(table,queries=[]){
   queries.forEach(x=>u.searchParams.append("queries[]",x));
   const basePath=new URL(ENDPOINT).pathname;
   const page=await aw(u.pathname.slice(basePath.length)+u.search,{},"List "+table);const batch=page.rows||[];rows.push(...batch);
-  if(batch.length<100||rows.length>=Number(page.total||0))break;offset+=batch.length;
+  const hasTotal=page.total!==undefined&&page.total!==null&&Number.isFinite(Number(page.total));
+  if(batch.length===0||(hasTotal?rows.length>=Number(page.total):batch.length<100))break;
+  offset+=batch.length;
  }
  return rows;
 }
