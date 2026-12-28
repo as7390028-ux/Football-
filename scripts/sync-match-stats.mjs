@@ -80,7 +80,7 @@ const finished=s=>["finished","complete","completed","fulltime","ft","ended"].in
 async function setPublic(table){
  await aw(tp(table),{method:"PUT",body:JSON.stringify({name:table,permissions:['read("any")'],rowSecurity:false})},"Set public read "+table);
 }
-async function syncCompetition(compId,existingKeys){
+async function syncCompetition(compId,existingByKey){
  const matches=await list("matches",[q("competition_id",compId),q("season",SEASON)]);
  const cutoff=DAYS?Date.now()-DAYS*86400000:0;
  const eligible=matches.filter(m=>finished(m.status)&&m.provider_id&&(!cutoff||new Date(m.kickoff_at).getTime()>=cutoff))
@@ -88,7 +88,14 @@ async function syncCompetition(compId,existingKeys){
  console.log(compId+": "+matches.length+" fixtures; "+eligible.length+" completed matches selected.");
  const agg=new Map(),tot={processed:0,created:0,updated:0,unavailable:0,checkpoint_skipped:0};
  for(const m of eligible){
-  if(DAYS===0&&m.home_team_id&&m.away_team_id&&existingKeys.has(String(m.provider_id)+"|"+String(m.home_team_id))&&existingKeys.has(String(m.provider_id)+"|"+String(m.away_team_id))){
+  if(DAYS===0&&m.home_team_id&&m.away_team_id&&existingByKey.has(String(m.provider_id)+"|"+String(m.home_team_id))&&existingByKey.has(String(m.provider_id)+"|"+String(m.away_team_id))){
+   for(const teamId of [m.home_team_id,m.away_team_id]){
+    const saved=existingByKey.get(String(m.provider_id)+"|"+String(teamId));
+    const key=String(teamId)+"|"+saved.venue,a=agg.get(key)||{team:teamId,venue:saved.venue,xg:0,xga:0,nxg:0,nxga:0};
+    if(saved.xg!==null&&saved.xg!==undefined){a.xg+=Number(saved.xg);a.nxg++;}
+    if(saved.xga!==null&&saved.xga!==undefined){a.xga+=Number(saved.xga);a.nxga++;}
+    agg.set(key,a);
+   }
    tot.processed++;tot.checkpoint_skipped++;
    if(tot.processed%100===0)console.log(compId+": "+tot.processed+"/"+eligible.length+" processed (including checkpoint skips)");
    continue;
@@ -112,7 +119,7 @@ async function syncCompetition(compId,existingKeys){
     try{await aw(tp("team_match_stats")+"/rows",{method:"POST",body:JSON.stringify({rowId:id,data:row,permissions:[]})},"Create team match stats");}
     catch(e){if(e.status!==409)throw e;created=false;await aw(path,{method:"PUT",body:JSON.stringify({data:row})},"Update team match stats");}
     tot[created?"created":"updated"]++;
-    existingKeys.add(String(m.provider_id)+"|"+String(side.team));
+    existingByKey.set(String(m.provider_id)+"|"+String(side.team),row);
     const key=side.team+"|"+side.venue, a=agg.get(key)||{team:side.team,venue:side.venue,xg:0,xga:0,nxg:0,nxga:0};
     if(side.v.xg!==null){a.xg+=side.v.xg;a.nxg++;}
     if(side.opp.xg!==null){a.xga+=side.opp.xg;a.nxga++;}
@@ -147,9 +154,9 @@ async function main(){
  if(!selected.length)throw Error("No competition found for "+COMP+" / "+SEASON);
  console.log("Starting match stats sync: "+selected.length+" competitions; days_back="+(DAYS||"all")+".");
  const existingRows=await list("team_match_stats");
- const existingKeys=new Set(existingRows.map(r=>String(r.match_id)+"|"+String(r.team_id)));
- console.log("Loaded "+existingKeys.size+" existing match/team rows for checkpoint resume.");
- for(const c of selected)await syncCompetition(c.provider_id,existingKeys);
+ const existingByKey=new Map(existingRows.map(r=>[String(r.match_id)+"|"+String(r.team_id),r]));
+ console.log("Loaded "+existingByKey.size+" existing match/team rows for checkpoint resume.");
+ for(const c of selected)await syncCompetition(c.provider_id,existingByKey);
  await setPublic("team_match_stats");
  console.log("Match statistics sync complete.");
 }
