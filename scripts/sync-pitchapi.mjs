@@ -20,15 +20,15 @@ const pitchHeaders = { "X-API-KEY": PITCHAPI_API_KEY };
 const targets = [
   { key: "premier-league", names: ["Premier League"], countries: ["GB", "ENG", "UK"] },
   { key: "la-liga", names: ["LaLiga", "La Liga"], countries: ["ES", "ESP"] },
-  { key: "bundesliga", names: ["Bundesliga"], countries: ["DE", "GER"] },
+  { key: "bundesliga", names: ["Bundesliga"], countries: ["DE", "DEU", "GER"] },
   { key: "serie-a", names: ["Serie A"], countries: ["IT", "ITA"] },
   { key: "ligue-1", names: ["Ligue 1"], countries: ["FR", "FRA"] },
   { key: "champions-league", names: ["UEFA Champions League", "Champions League"], countries: ["UEFA", "EU"] },
   { key: "europa-league", names: ["UEFA Europa League", "Europa League"], countries: ["UEFA", "EU"] },
   { key: "conference-league", names: ["UEFA Conference League", "Conference League"], countries: ["UEFA", "EU"] },
   { key: "super-lig", names: ["Süper Lig", "Super Lig", "Turkish Süper Lig"], countries: ["TR", "TUR"] },
-  { key: "eredivisie", names: ["Eredivisie"], countries: ["NL", "NED"] },
-  { key: "saudi-pro-league", names: ["Saudi Pro League", "Saudi Professional League"], countries: ["SA", "KSA"] },
+  { key: "eredivisie", names: ["Eredivisie"], countries: ["NL", "NED", "NLD"] },
+  { key: "saudi-pro-league", names: ["Saudi Pro League", "Saudi Professional League"], countries: ["SA", "KSA", "SAU"] },
 ];
 
 const db = encodeURIComponent(APPWRITE_DATABASE_ID);
