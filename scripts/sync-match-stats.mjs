@@ -38,12 +38,13 @@ const q=(attribute,value)=>JSON.stringify({method:"equal",attribute,values:[valu
 async function list(table,queries=[]){
  const rows=[];let offset=0;
  while(true){
-  const u=new URL(ENDPOINT+tp(table)+"/rows");u.searchParams.set("limit","100");u.searchParams.set("offset",String(offset));
+  const u=new URL(ENDPOINT+tp(table)+"/rows");
   queries.forEach(x=>u.searchParams.append("queries[]",x));
+  u.searchParams.append("queries[]",JSON.stringify({method:"limit",values:[100]}));
+  u.searchParams.append("queries[]",JSON.stringify({method:"offset",values:[offset]}));
   const basePath=new URL(ENDPOINT).pathname;
   const page=await aw(u.pathname.slice(basePath.length)+u.search,{},"List "+table);const batch=page.rows||[];rows.push(...batch);
-  const hasTotal=page.total!==undefined&&page.total!==null&&Number.isFinite(Number(page.total));
-  if(batch.length===0||(hasTotal?rows.length>=Number(page.total):batch.length<100))break;
+  if(batch.length===0||batch.length<100)break;
   offset+=batch.length;
  }
  return rows;
