@@ -156,6 +156,19 @@ async function main() {
     const matches = matchesResponse.data?.matches || [];
     if (!Array.isArray(matches)) throw new Error(`Unexpected match list for ${league.name}.`);
 
+    // These 18-club domestic leagues use a 34-round, 306-match format.
+    // Stop before any Appwrite writes if PitchAPI returns an impossible total.
+    if (["super-lig", "saudi-pro-league"].includes(target.key)) {
+      const uniqueTeamIds = new Set(
+        matches.flatMap((match) => [match.home_team?.id, match.away_team?.id].filter(Boolean))
+      );
+      if (matches.length > 306 || uniqueTeamIds.size > 18) {
+        throw new Error(
+          `Schedule validation failed for ${league.name}: PitchAPI returned ${matches.length} matches and ${uniqueTeamIds.size} teams; expected at most 306 matches and 18 teams. No records were written for this competition.`
+        );
+      }
+    }
+
     let result = await upsert("competitions", league.id, {
       provider_id: league.id,
       name: league.name,
