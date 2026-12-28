@@ -86,8 +86,15 @@ async function syncCompetition(compId){
  const eligible=matches.filter(m=>finished(m.status)&&m.provider_id&&(!cutoff||new Date(m.kickoff_at).getTime()>=cutoff))
   .sort((a,b)=>new Date(a.kickoff_at)-new Date(b.kickoff_at)).slice(0,MAX);
  console.log(compId+": "+matches.length+" fixtures; "+eligible.length+" completed matches selected.");
- const agg=new Map(),tot={processed:0,created:0,updated:0,unavailable:0};
+ const existingRows=await list("team_match_stats");
+ const existingKeys=new Set(existingRows.map(r=>String(r.match_id)+"|"+String(r.team_id)));
+ const agg=new Map(),tot={processed:0,created:0,updated:0,unavailable:0,checkpoint_skipped:0};
  for(const m of eligible){
+  if(DAYS===0&&m.home_team_id&&m.away_team_id&&existingKeys.has(String(m.provider_id)+"|"+String(m.home_team_id))&&existingKeys.has(String(m.provider_id)+"|"+String(m.away_team_id))){
+   tot.processed++;tot.checkpoint_skipped++;
+   if(tot.processed%100===0)console.log(compId+": "+tot.processed+"/"+eligible.length+" processed (including checkpoint skips)");
+   continue;
+  }
   try{
    const response=await pitch("/matches/"+encodeURIComponent(m.provider_id)+"/stats");
    const s=parse(response.data);
