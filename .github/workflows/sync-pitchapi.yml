@@ -12,13 +12,30 @@ concurrency:
 
 jobs:
   sync:
+    name: Sync ${{ matrix.competition }}
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        competition:
+          - premier-league
+          - la-liga
+          - bundesliga
+          - serie-a
+          - ligue-1
+          - champions-league
+          - europa-league
+          - conference-league
+          - super-lig
+          - eredivisie
+          - saudi-pro-league
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Sync 2026/27 football data
+      - name: Sync 2026/27 competition data
         env:
           APPWRITE_ENDPOINT: https://sgp.cloud.appwrite.io/v1
           APPWRITE_PROJECT_ID: 6b320dfa00059300888a
@@ -26,4 +43,5 @@ jobs:
           APPWRITE_API_KEY: ${{ secrets.APPWRITE_API_KEY }}
           PITCHAPI_API_KEY: ${{ secrets.PITCHAPI_API_KEY }}
           FOOTBALL_SEASON: 2026/2027
+          COMPETITION_KEY: ${{ matrix.competition }}
         run: node scripts/sync-pitchapi.mjs
