@@ -40,7 +40,8 @@ async function list(table,queries=[]){
  while(true){
   const u=new URL(ENDPOINT+tp(table)+"/rows");u.searchParams.set("limit","100");u.searchParams.set("offset",String(offset));
   queries.forEach(x=>u.searchParams.append("queries[]",x));
-  const page=await aw(u.pathname+u.search,{},"List "+table);const batch=page.rows||[];rows.push(...batch);
+  const basePath=new URL(ENDPOINT).pathname;
+  const page=await aw(u.pathname.slice(basePath.length)+u.search,{},"List "+table);const batch=page.rows||[];rows.push(...batch);
   if(batch.length<100||rows.length>=Number(page.total||0))break;offset+=batch.length;
  }
  return rows;
