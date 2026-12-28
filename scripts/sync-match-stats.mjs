@@ -60,7 +60,7 @@ function xg(groups,side){
  return values.length?values.reduce((a,b)=>a+b,0):null;
 }
 function metric(items,side,regexes){
- const i=items.find(v=>regexes.some(re=>re.test(norm(v.key)+" "+norm(v.title))));
+ const i=items.find(v=>regexes.some(re=>re.test(norm(v.key))||re.test(norm(v.title))));
  return i?number(i[side]):null;
 }
 function parse(data){
