@@ -62,7 +62,7 @@ async function main() {
     { key: "country", type: "varchar", size: 80, required: false },
     { key: "code", type: "varchar", size: 32, required: false },
     { key: "season", type: "varchar", size: 16, required: true },
-    { key: "active", type: "boolean", required: true, default: true },
+    { key: "active", type: "boolean", required: false, default: false },
   ];
 
   for (const column of columns) {
