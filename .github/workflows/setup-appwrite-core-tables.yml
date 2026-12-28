@@ -1,0 +1,22 @@
+name: Setup Appwrite core tables
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  setup:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Create core tables
+        env:
+          APPWRITE_ENDPOINT: https://sgp.cloud.appwrite.io/v1
+          APPWRITE_PROJECT_ID: 6b320dfa00059300888a
+          APPWRITE_DATABASE_ID: 6b320eaf0007e1c5e91a
+          APPWRITE_API_KEY: ${{ secrets.APPWRITE_API_KEY }}
+        run: node scripts/setup-appwrite-core-tables.mjs
