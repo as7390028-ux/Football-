@@ -24,8 +24,9 @@ async function req(url,headers,options={},label="request"){
 async function aw(path,options={},label="Appwrite"){return (await req(ENDPOINT+path,ah,options,label)).body;}
 async function pitch(path){
  const r=await req("https://api.pitchapi.dev/v1"+path,ph,{},"PitchAPI");
- const remaining=Number(r.headers.get("x-quota-remaining"));
- if(Number.isFinite(remaining)&&remaining<250) throw Error("Quota safety stop: only "+remaining+" PitchAPI requests remain.");
+ const quotaHeader=r.headers.get("x-quota-remaining");
+ const remaining=quotaHeader===null?null:Number(quotaHeader);
+ if(remaining!==null&&Number.isFinite(remaining)&&remaining<250) throw Error("Quota safety stop: only "+remaining+" PitchAPI requests remain.");
  return r.body;
 }
 async function upsert(table,id,data){
