@@ -1,5 +1,10 @@
 name: Configure website database access
 on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/configure-website-access.yml'
+      - 'scripts/configure-public-read.mjs'
   workflow_dispatch:
 permissions:
   contents: read
