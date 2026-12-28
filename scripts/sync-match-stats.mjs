@@ -1,0 +1,142 @@
+const ENDPOINT=(process.env.APPWRITE_ENDPOINT||"https://sgp.cloud.appwrite.io/v1").replace(/\/$/,"");
+const PROJECT=process.env.APPWRITE_PROJECT_ID||"6b320dfa00059300888a";
+const DB=encodeURIComponent(process.env.APPWRITE_DATABASE_ID||"6b320eaf0007e1c5e91a");
+const AK=process.env.APPWRITE_API_KEY, PK=process.env.PITCHAPI_API_KEY;
+const SEASON=process.env.FOOTBALL_SEASON||"2026/2027";
+const COMP=process.env.COMPETITION_KEY||"all";
+const DAYS=Math.max(0,Number(process.env.DAYS_BACK||0));
+const MAX=Math.max(1,Number(process.env.MAX_MATCHES||4000));
+if(!AK||!PK) throw Error("Missing Appwrite or PitchAPI GitHub Actions secret.");
+const ah={"Content-Type":"application/json","X-Appwrite-Project":PROJECT,"X-Appwrite-Key":AK,"X-Appwrite-Response-Format":"2.8.0"};
+const ph={"X-API-KEY":PK};
+const tp=t=>"/tablesdb/"+DB+"/tables/"+t;
+const wait=ms=>new Promise(r=>setTimeout(r,ms));
+async function req(url,headers,options={},label="request"){
+ let n=0;
+ while(true){
+  const r=await fetch(url,{...options,headers:{...headers,...(options.headers||{})}});
+  const body=await r.json().catch(()=>({}));
+  if(r.ok) return {body,headers:r.headers};
+  if((r.status===429||r.status>=500)&&n<5){await wait(Math.max(Number(r.headers.get("retry-after")||0)*1000,1000*2**n));n++;continue;}
+  const e=Error(body?.error?.message||body?.message||label+" HTTP "+r.status);e.status=r.status;e.code=body?.error?.code;throw e;
+ }
+}
+async function aw(path,options={},label="Appwrite"){return (await req(ENDPOINT+path,ah,options,label)).body;}
+async function pitch(path){
+ const r=await req("https://api.pitchapi.dev/v1"+path,ph,{},"PitchAPI");
+ const remaining=Number(r.headers.get("x-quota-remaining"));
+ if(Number.isFinite(remaining)&&remaining<250) throw Error("Quota safety stop: only "+remaining+" PitchAPI requests remain.");
+ return r.body;
+}
+async function upsert(table,id,data){
+ const path=tp(table)+"/rows/"+encodeURIComponent(id);
+ try{await aw(tp(table)+"/rows",{method:"POST",body:JSON.stringify({rowId:id,data,permissions:[]})},"Create "+table);}
+ catch(e){if(e.status!==409)throw e;await aw(path,{method:"PUT",body:JSON.stringify({data})},"Update "+table);}
+}
+const q=(attribute,value)=>JSON.stringify({method:"equal",attribute,values:[value]});
+async function list(table,queries=[]){
+ const rows=[];let offset=0;
+ while(true){
+  const u=new URL(ENDPOINT+tp(table)+"/rows");u.searchParams.set("limit","100");u.searchParams.set("offset",String(offset));
+  queries.forEach(x=>u.searchParams.append("queries[]",x));
+  const page=await aw(u.pathname+u.search,{},"List "+table);const batch=page.rows||[];rows.push(...batch);
+  if(batch.length<100||rows.length>=Number(page.total||0))break;offset+=batch.length;
+ }
+ return rows;
+}
+const norm=s=>String(s||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[^a-z0-9]+/g,"");
+const number=v=>{if(v===null||v===undefined||v==="")return null;const m=String(v).replace(/,/g,"").match(/-?\d+(?:\.\d+)?/);return m?Number(m[0]):null;};
+function fullPeriod(periods){
+ return periods.find(p=>["fulltime","fullmatch","match","total","all"].includes(norm(p.period)))||
+ periods.find(p=>!/firsthalf|secondhalf|extratime|penalties/.test(norm(p.period)))||null;
+}
+function xg(groups,side){
+ const g=groups.find(x=>/expectedgoals|xg/.test(norm(x.group_name)));if(!g)return null;
+ const items=g.items||[];const total=items.find(i=>/total|overall/.test(norm(i.key)+" "+norm(i.title)));
+ if(total)return number(total[side]);
+ const values=items.map(i=>number(i[side])).filter(v=>v!==null);
+ return values.length?values.reduce((a,b)=>a+b,0):null;
+}
+function metric(items,side,regexes){
+ const i=items.find(v=>regexes.some(re=>re.test(norm(v.key)+" "+norm(v.title))));
+ return i?number(i[side]):null;
+}
+function parse(data){
+ const p=fullPeriod(data?.periods||[]);if(!p)return null;
+ const groups=p.groups||[],items=groups.flatMap(g=>g.items||[]);
+ const side=s=>({
+  xg:xg(groups,s),
+  shots:metric(items,s,[/totalshots/,/^shots$/]),
+  shots_on_target:metric(items,s,[/shotsontarget/,/ontarget/]),
+  possession:metric(items,s,[/possession/])
+ });
+ return {home:side("home"),away:side("away")};
+}
+const finished=s=>/finished|complete|fulltime|ft|ended/i.test(String(s||"").replace(/[\s_-]/g,""));
+async function setPublic(table){
+ await aw(tp(table),{method:"PUT",body:JSON.stringify({name:table,permissions:['read("any")'],rowSecurity:false})},"Set public read "+table);
+}
+async function syncCompetition(compId){
+ const matches=await list("matches",[q("competition_id",compId),q("season",SEASON)]);
+ const cutoff=DAYS?Date.now()-DAYS*86400000:0;
+ const eligible=matches.filter(m=>finished(m.status)&&m.provider_id&&(!cutoff||new Date(m.kickoff_at).getTime()>=cutoff))
+  .sort((a,b)=>new Date(a.kickoff_at)-new Date(b.kickoff_at)).slice(0,MAX);
+ console.log(compId+": "+matches.length+" fixtures; "+eligible.length+" completed matches selected.");
+ const agg=new Map(),tot={processed:0,created:0,updated:0,unavailable:0};
+ for(const m of eligible){
+  try{
+   const response=await pitch("/matches/"+encodeURIComponent(m.provider_id)+"/stats");
+   const s=parse(response.data);
+   if(!s){tot.unavailable++;continue;}
+   for(const side of [
+    {venue:"home",team:m.home_team_id,gf:m.home_score,ga:m.away_score,v:s.home,opp:s.away},
+    {venue:"away",team:m.away_team_id,gf:m.away_score,ga:m.home_score,v:s.away,opp:s.home}
+   ]){
+    if(!side.team)continue;
+    const id=m.provider_id+"_"+side.team;
+    const row={match_id:m.provider_id,team_id:side.team,venue:side.venue,
+     goals_for:Number.isInteger(side.gf)?side.gf:null,goals_against:Number.isInteger(side.ga)?side.ga:null,
+     xg:side.v.xg,xga:side.opp.xg,shots:side.v.shots,shots_on_target:side.v.shots_on_target,
+     possession:side.v.possession,updated_at:new Date().toISOString()};
+    const path=tp("team_match_stats")+"/rows/"+encodeURIComponent(id);
+    let created=true;
+    try{await aw(tp("team_match_stats")+"/rows",{method:"POST",body:JSON.stringify({rowId:id,data:row,permissions:[]})},"Create team match stats");}
+    catch(e){if(e.status!==409)throw e;created=false;await aw(path,{method:"PUT",body:JSON.stringify({data:row})},"Update team match stats");}
+    tot[created?"created":"updated"]++;
+    const key=side.team+"|"+side.venue, a=agg.get(key)||{team:side.team,venue:side.venue,xg:0,xga:0,nxg:0,nxga:0};
+    if(side.v.xg!==null){a.xg+=side.v.xg;a.nxg++;}
+    if(side.opp.xg!==null){a.xga+=side.opp.xg;a.nxga++;}
+    agg.set(key,a);
+   }
+   tot.processed++;if(tot.processed%25===0)console.log(compId+": "+tot.processed+"/"+eligible.length+" processed");
+  }catch(e){
+   if(e.status===404&&["ANALYTICS_UNAVAILABLE","RESOURCE_NOT_FOUND"].includes(e.code)){tot.unavailable++;console.log(m.provider_id+": analytics unavailable");continue;}
+   throw Error(m.provider_id+": "+e.message);
+  }
+ }
+ const seasons=await list("team_season_stats",[q("competition_id",compId),q("season",SEASON)]);
+ const byTeam=new Map(seasons.map(r=>[r.team_id,r]));
+ const teams=new Set([...agg.values()].map(a=>a.team));
+ for(const team of teams){
+  const old=byTeam.get(team);if(!old)continue;
+  const h=agg.get(team+"|home"),a=agg.get(team+"|away");
+  await aw(tp("team_season_stats")+"/rows/"+encodeURIComponent(old.$id),{method:"PUT",body:JSON.stringify({data:{
+   home_played:old.home_played,home_goals_for:old.home_goals_for,home_goals_against:old.home_goals_against,
+   away_played:old.away_played,away_goals_for:old.away_goals_for,away_goals_against:old.away_goals_against,
+   home_xg:h?.nxg?Number(h.xg.toFixed(3)):null,away_xg:a?.nxg?Number(a.xg.toFixed(3)):null,
+   home_xga:h?.nxga?Number(h.xga.toFixed(3)):null,away_xga:a?.nxga?Number(a.xga.toFixed(3)):null,
+   updated_at:new Date().toISOString()
+  })},"Update season xG");
+ }
+ console.log(compId+" stats: "+JSON.stringify(tot));return tot;
+}
+async function main(){
+ const comps=await list("competitions",[q("season",SEASON)]);
+ const selected=comps.filter(c=>COMP==="all"||c.code===COMP);
+ if(!selected.length)throw Error("No competition found for "+COMP+" / "+SEASON);
+ console.log("Starting match stats sync: "+selected.length+" competitions; days_back="+(DAYS||"all")+".");
+ for(const c of selected)await syncCompetition(c.provider_id);
+ await setPublic("team_match_stats");
+ console.log("Match statistics sync complete.");
+}
+main().catch(e=>{console.error(e.message);if(e.status)console.error("HTTP "+e.status);if(e.code)console.error(e.code);process.exitCode=1;});
