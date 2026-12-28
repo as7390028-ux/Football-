@@ -74,7 +74,7 @@ function parse(data){
  });
  return {home:side("home"),away:side("away")};
 }
-const finished=s=>/finished|complete|fulltime|ft|ended/i.test(String(s||"").replace(/[\s_-]/g,""));
+const finished=s=>["finished","complete","completed","fulltime","ft","ended"].includes(norm(s));
 async function setPublic(table){
  await aw(tp(table),{method:"PUT",body:JSON.stringify({name:table,permissions:['read("any")'],rowSecurity:false})},"Set public read "+table);
 }
@@ -120,6 +120,7 @@ async function syncCompetition(compId){
  const byTeam=new Map(seasons.map(r=>[r.team_id,r]));
  const teams=new Set([...agg.values()].map(a=>a.team));
  for(const team of teams){
+  if(DAYS>0)continue; // Recent refreshes must not replace full-season aggregates with partial-period totals.
   const old=byTeam.get(team);if(!old)continue;
   const h=agg.get(team+"|home"),a=agg.get(team+"|away");
   await aw(tp("team_season_stats")+"/rows/"+encodeURIComponent(old.$id),{method:"PUT",body:JSON.stringify({data:{
@@ -128,7 +129,7 @@ async function syncCompetition(compId){
    home_xg:h?.nxg?Number(h.xg.toFixed(3)):null,away_xg:a?.nxg?Number(a.xg.toFixed(3)):null,
    home_xga:h?.nxga?Number(h.xga.toFixed(3)):null,away_xga:a?.nxga?Number(a.xga.toFixed(3)):null,
    updated_at:new Date().toISOString()
-  })},"Update season xG");
+  }})},"Update season xG");
  }
  console.log(compId+" stats: "+JSON.stringify(tot));return tot;
 }
