@@ -54,9 +54,9 @@ document.getElementById('calcDC').onclick=()=>{let l=+dcHome.value,m=+dcAway.val
  const q=(method,attribute,values)=>JSON.stringify({method,attribute,values});
  async function rows(table,queries=[],offset=0){
    const u=new URL(ENDPOINT+'/tablesdb/'+DB+'/tables/'+table+'/rows');
-   u.searchParams.set('limit','100');
-   if(offset) u.searchParams.set('offset',String(offset));
    queries.forEach(x=>u.searchParams.append('queries[]',x));
+   u.searchParams.append('queries[]',JSON.stringify({method:'limit',values:[100]}));
+   u.searchParams.append('queries[]',JSON.stringify({method:'offset',values:[offset]}));
    const r=await fetch(u,{headers:{'X-Appwrite-Project':PROJECT,'X-Appwrite-Response-Format':'2.8.0'}});
    if(!r.ok) throw new Error(table+' request failed ('+r.status+'): '+(await r.text()).slice(0,180));
    return r.json();
