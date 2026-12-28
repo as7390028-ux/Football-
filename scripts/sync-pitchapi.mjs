@@ -124,8 +124,9 @@ function numeric(value) {
 }
 
 function fixtureKey(match) {
-  const home = match.home_team?.id || match.home_team_id;
-  const away = match.away_team?.id || match.away_team_id;
+  const normalizeTeamId = (value) => String(value || "").replace(/^[^_]+_/, "");
+  const home = normalizeTeamId(match.home_team?.id || match.home_team_id);
+  const away = normalizeTeamId(match.away_team?.id || match.away_team_id);
   const kickoff = match.time_utc || match.kickoff_at || match.date;
   if (!home || !away || !kickoff) return null;
   const day = new Date(kickoff).toISOString().slice(0, 10);
@@ -346,7 +347,9 @@ async function main() {
       totals[seasonResult] += 1;
     }
 
-    await removeStoredDuplicates(league.id, season);
+    if (["super-lig", "saudi-pro-league"].includes(target.key)) {
+      await removeStoredDuplicates(league.id, season);
+    }
     console.log(`${league.name} (${season}): ${uniqueMatches.length} unique fixtures/results from ${matches.length} provider records, ${teamsSeen.size} teams.`);
   }
 
