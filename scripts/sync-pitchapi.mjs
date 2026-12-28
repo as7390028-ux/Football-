@@ -123,6 +123,74 @@ function numeric(value) {
   return Number.isInteger(value) ? value : null;
 }
 
+function fixtureKey(match) {
+  const home = match.home_team?.id || match.home_team_id;
+  const away = match.away_team?.id || match.away_team_id;
+  const kickoff = match.time_utc || match.kickoff_at || match.date;
+  if (!home || !away || !kickoff) return null;
+  const day = new Date(kickoff).toISOString().slice(0, 10);
+  return `${home}|${away}|${day}`;
+}
+
+function matchQuality(match) {
+  const scored = Number.isInteger(match.score_home ?? match.home_score) && Number.isInteger(match.score_away ?? match.away_score);
+  const status = normalized(match.status);
+  const finished = /finished|complete|full time|ft/.test(status);
+  return (scored ? 4 : 0) + (finished ? 2 : 0) + (match.time_utc || match.kickoff_at ? 1 : 0);
+}
+
+function deduplicateMatches(input, label) {
+  const chosen = new Map();
+  let duplicates = 0;
+  for (const match of input) {
+    const key = fixtureKey(match);
+    if (!key) continue;
+    const previous = chosen.get(key);
+    if (!previous) chosen.set(key, match);
+    else {
+      duplicates += 1;
+      if (matchQuality(match) > matchQuality(previous)) chosen.set(key, match);
+    }
+  }
+  console.log(`${label}: ${duplicates} duplicate fixture records removed; ${chosen.size} unique fixtures retained.`);
+  return [...chosen.values()];
+}
+
+async function removeStoredDuplicates(competitionId, season) {
+  const query = (attribute, value) => JSON.stringify({ method: "equal", attribute, values: [value] });
+  const stored = [];
+  let offset = 0;
+  while (true) {
+    const url = new URL(`${APPWRITE_ENDPOINT}${tablePath("matches")}/rows`);
+    url.searchParams.set("limit", "100");
+    url.searchParams.set("offset", String(offset));
+    url.searchParams.append("queries[]", query("competition_id", competitionId));
+    url.searchParams.append("queries[]", query("season", season));
+    const page = await request(url.toString(), appwriteHeaders, {}, "List stored matches for duplicate cleanup");
+    const batch = page.rows || [];
+    stored.push(...batch);
+    if (batch.length < 100 || stored.length >= Number(page.total || 0)) break;
+    offset += batch.length;
+  }
+  const groups = new Map();
+  for (const row of stored) {
+    const key = fixtureKey(row);
+    if (!key) continue;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(row);
+  }
+  let removed = 0;
+  for (const group of groups.values()) {
+    if (group.length < 2) continue;
+    group.sort((a, b) => matchQuality(b) - matchQuality(a));
+    for (const duplicate of group.slice(1)) {
+      await request(`${APPWRITE_ENDPOINT}${tablePath("matches")}/rows/${encodeURIComponent(duplicate.$id)}`, appwriteHeaders, { method: "DELETE" }, "Delete duplicate stored match");
+      removed += 1;
+    }
+  }
+  console.log(`${competitionId}: removed ${removed} duplicate rows from Appwrite matches.`);
+}
+
 async function setPublicRead(table) {
   await request(`${APPWRITE_ENDPOINT}${tablePath(table)}`, appwriteHeaders, {
     method: "PUT",
@@ -156,15 +224,15 @@ async function main() {
     const matches = matchesResponse.data?.matches || [];
     if (!Array.isArray(matches)) throw new Error(`Unexpected match list for ${league.name}.`);
 
+    const uniqueMatches = deduplicateMatches(matches, league.name);
     // These 18-club domestic leagues use a 34-round, 306-match format.
-    // Stop before any Appwrite writes if PitchAPI returns an impossible total.
     if (["super-lig", "saudi-pro-league"].includes(target.key)) {
       const uniqueTeamIds = new Set(
-        matches.flatMap((match) => [match.home_team?.id, match.away_team?.id].filter(Boolean))
+        uniqueMatches.flatMap((match) => [match.home_team?.id, match.away_team?.id].filter(Boolean))
       );
-      if (matches.length > 306 || uniqueTeamIds.size > 18) {
+      if (uniqueMatches.length > 306 || uniqueTeamIds.size > 18) {
         throw new Error(
-          `Schedule validation failed for ${league.name}: PitchAPI returned ${matches.length} matches and ${uniqueTeamIds.size} teams; expected at most 306 matches and 18 teams. No records were written for this competition.`
+          `Schedule validation failed for ${league.name}: ${uniqueMatches.length} unique fixtures and ${uniqueTeamIds.size} teams; expected at most 306 fixtures and 18 teams. No records were written for this competition.`
         );
       }
     }
@@ -182,7 +250,7 @@ async function main() {
 
     const teamsSeen = new Map();
     const stats = new Map();
-    for (const match of matches) {
+    for (const match of uniqueMatches) {
       const home = match.home_team;
       const away = match.away_team;
       if (!home?.id || !away?.id) {
@@ -278,7 +346,8 @@ async function main() {
       totals[seasonResult] += 1;
     }
 
-    console.log(`${league.name} (${season}): ${matches.length} fixtures/results, ${teamsSeen.size} teams.`);
+    await removeStoredDuplicates(league.id, season);
+    console.log(`${league.name} (${season}): ${uniqueMatches.length} unique fixtures/results from ${matches.length} provider records, ${teamsSeen.size} teams.`);
   }
 
   for (const table of ["competitions", "teams", "matches", "standings", "team_season_stats"]) {
