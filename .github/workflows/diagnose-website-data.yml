@@ -1,0 +1,19 @@
+name: Diagnose website data connection
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'scripts/diagnose-website-data.mjs'
+      - '.github/workflows/diagnose-website-data.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  diagnose:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Inspect Appwrite table counts and sample fields
+        env:
+          APPWRITE_API_KEY: ${{ secrets.APPWRITE_API_KEY }}
+        run: node scripts/diagnose-website-data.mjs
