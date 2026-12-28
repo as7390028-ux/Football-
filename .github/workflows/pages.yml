@@ -1,4 +1,4 @@
-name: Deploy Football to GitHub Pages
+name: Deploy Football Next.js to GitHub Pages
 on:
   push:
     branches: [main]
@@ -16,12 +16,21 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install dependencies
+        run: npm install
+      - name: Build static Next.js site
+        run: npm run build
       - name: Configure Pages
         uses: actions/configure-pages@v5
       - name: Upload site
         uses: actions/upload-pages-artifact@v3
         with:
-          path: .
+          path: ./out
   deploy:
     environment:
       name: github-pages
