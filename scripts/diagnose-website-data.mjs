@@ -11,7 +11,7 @@ async function inspect(table,queries=[]){
  const r=await fetch(u,{headers});
  const body=await r.json().catch(()=>({}));
  if(!r.ok){console.log(JSON.stringify({table,http:r.status,error:body.message||body.error}));return;}
- const sample=(body.rows||[]).map(x=>Object.fromEntries(Object.entries(x).filter(([k])=>!k.startsWith("$"))));
+ const sample=(body.rows||[]).map(x=>x);
  console.log(JSON.stringify({table,total:body.total,sample}));
 }
 for(const table of ["competitions","teams","matches","standings","team_season_stats","team_match_stats"]){
