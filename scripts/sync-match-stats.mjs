@@ -80,14 +80,12 @@ const finished=s=>["finished","complete","completed","fulltime","ft","ended"].in
 async function setPublic(table){
  await aw(tp(table),{method:"PUT",body:JSON.stringify({name:table,permissions:['read("any")'],rowSecurity:false})},"Set public read "+table);
 }
-async function syncCompetition(compId){
+async function syncCompetition(compId,existingKeys){
  const matches=await list("matches",[q("competition_id",compId),q("season",SEASON)]);
  const cutoff=DAYS?Date.now()-DAYS*86400000:0;
  const eligible=matches.filter(m=>finished(m.status)&&m.provider_id&&(!cutoff||new Date(m.kickoff_at).getTime()>=cutoff))
   .sort((a,b)=>new Date(a.kickoff_at)-new Date(b.kickoff_at)).slice(0,MAX);
  console.log(compId+": "+matches.length+" fixtures; "+eligible.length+" completed matches selected.");
- const existingRows=await list("team_match_stats");
- const existingKeys=new Set(existingRows.map(r=>String(r.match_id)+"|"+String(r.team_id)));
  const agg=new Map(),tot={processed:0,created:0,updated:0,unavailable:0,checkpoint_skipped:0};
  for(const m of eligible){
   if(DAYS===0&&m.home_team_id&&m.away_team_id&&existingKeys.has(String(m.provider_id)+"|"+String(m.home_team_id))&&existingKeys.has(String(m.provider_id)+"|"+String(m.away_team_id))){
@@ -114,6 +112,7 @@ async function syncCompetition(compId){
     try{await aw(tp("team_match_stats")+"/rows",{method:"POST",body:JSON.stringify({rowId:id,data:row,permissions:[]})},"Create team match stats");}
     catch(e){if(e.status!==409)throw e;created=false;await aw(path,{method:"PUT",body:JSON.stringify({data:row})},"Update team match stats");}
     tot[created?"created":"updated"]++;
+    existingKeys.add(String(m.provider_id)+"|"+String(side.team));
     const key=side.team+"|"+side.venue, a=agg.get(key)||{team:side.team,venue:side.venue,xg:0,xga:0,nxg:0,nxga:0};
     if(side.v.xg!==null){a.xg+=side.v.xg;a.nxg++;}
     if(side.opp.xg!==null){a.xga+=side.opp.xg;a.nxga++;}
@@ -147,7 +146,10 @@ async function main(){
  const selected=comps.filter(c=>COMP==="all"||c.code===COMP);
  if(!selected.length)throw Error("No competition found for "+COMP+" / "+SEASON);
  console.log("Starting match stats sync: "+selected.length+" competitions; days_back="+(DAYS||"all")+".");
- for(const c of selected)await syncCompetition(c.provider_id);
+ const existingRows=await list("team_match_stats");
+ const existingKeys=new Set(existingRows.map(r=>String(r.match_id)+"|"+String(r.team_id)));
+ console.log("Loaded "+existingKeys.size+" existing match/team rows for checkpoint resume.");
+ for(const c of selected)await syncCompetition(c.provider_id,existingKeys);
  await setPublic("team_match_stats");
  console.log("Match statistics sync complete.");
 }
