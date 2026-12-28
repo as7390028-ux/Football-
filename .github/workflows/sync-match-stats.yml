@@ -1,0 +1,58 @@
+name: Sync Football match statistics and xG
+
+on:
+  workflow_dispatch:
+    inputs:
+      competition:
+        description: "Choose one competition or sync all"
+        required: true
+        type: choice
+        default: all
+        options:
+          - all
+          - premier-league
+          - la-liga
+          - bundesliga
+          - serie-a
+          - ligue-1
+          - champions-league
+          - europa-league
+          - conference-league
+          - super-lig
+          - eredivisie
+          - saudi-pro-league
+      days_back:
+        description: "0 = full 2026/27 season; otherwise only recent days"
+        required: true
+        type: number
+        default: 0
+  schedule:
+    - cron: "35 3 * * *"
+
+permissions:
+  contents: read
+concurrency:
+  group: football-match-statistics-sync
+  cancel-in-progress: false
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        competition: ${{ github.event_name == 'schedule' && fromJSON('["all"]') || (inputs.competition == 'all' && fromJSON('["all"]') || fromJSON(format('["{0}"]', inputs.competition))) }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Import match-level statistics and xG
+        env:
+          APPWRITE_ENDPOINT: https://sgp.cloud.appwrite.io/v1
+          APPWRITE_PROJECT_ID: 6b320dfa00059300888a
+          APPWRITE_DATABASE_ID: 6b320eaf0007e1c5e91a
+          APPWRITE_API_KEY: ${{ secrets.APPWRITE_API_KEY }}
+          PITCHAPI_API_KEY: ${{ secrets.PITCHAPI_API_KEY }}
+          FOOTBALL_SEASON: 2026/2027
+          COMPETITION_KEY: ${{ matrix.competition }}
+          DAYS_BACK: ${{ github.event_name == 'schedule' && '14' || inputs.days_back }}
+        run: node scripts/sync-match-stats.mjs
