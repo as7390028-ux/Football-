@@ -37,12 +37,12 @@ concurrency:
 jobs:
   sync:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       max-parallel: 1
       matrix:
-        competition: ${{ github.event_name == 'schedule' && fromJSON('["all"]') || (inputs.competition == 'all' && fromJSON('["all"]') || fromJSON(format('["{0}"]', inputs.competition))) }}
+        competition: ${{ github.event_name == 'schedule' && fromJSON('["premier-league","la-liga","bundesliga","serie-a","ligue-1","champions-league","europa-league","super-lig","eredivisie","saudi-pro-league"]') || (inputs.competition == 'all' && fromJSON('["premier-league","la-liga","bundesliga","serie-a","ligue-1","champions-league","europa-league","super-lig","eredivisie","saudi-pro-league"]') || fromJSON(format('["{0}"]', inputs.competition))) }}
     steps:
       - uses: actions/checkout@v4
       - name: Import match-level statistics and xG
