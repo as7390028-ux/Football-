@@ -52,13 +52,25 @@ document.getElementById('calcDC').onclick=()=>{let l=+dcHome.value,m=+dcAway.val
  const $=id=>document.getElementById(id);
  const esc=v=>String(v??'—').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
  const q=(method,attribute,values)=>JSON.stringify({method,attribute,values});
- async function rows(table,queries=[]){
+ async function rows(table,queries=[],offset=0){
    const u=new URL(ENDPOINT+'/tablesdb/'+DB+'/tables/'+table+'/rows');
    u.searchParams.set('limit','100');
+   if(offset) u.searchParams.set('offset',String(offset));
    queries.forEach(x=>u.searchParams.append('queries[]',x));
    const r=await fetch(u,{headers:{'X-Appwrite-Project':PROJECT,'X-Appwrite-Response-Format':'2.8.0'}});
-   if(!r.ok) throw new Error(table+' request failed ('+r.status+')');
+   if(!r.ok) throw new Error(table+' request failed ('+r.status+'): '+(await r.text()).slice(0,180));
    return r.json();
+ }
+ async function allRows(table,queries=[]){
+   const first=await rows(table,queries,0), result=[...(first.rows||[])];
+   const total=Number(first.total||result.length);
+   for(let offset=result.length;offset<total;offset+=100){
+     const page=await rows(table,queries,offset);
+     const batch=page.rows||[];
+     result.push(...batch);
+     if(!batch.length) break;
+   }
+   return {rows:result,total};
  }
  const num=v=>Number.isFinite(Number(v))?Number(v):0;
  const cell=v=>'<td class="num">'+esc(v)+'</td>';
@@ -69,45 +81,58 @@ document.getElementById('calcDC').onclick=()=>{let l=+dcHome.value,m=+dcAway.val
    items.sort((a,b)=>num(b.points)-num(a.points)||num(b.goal_difference)-num(a.goal_difference)||num(b.goals_for)-num(a.goals_for));
    body.innerHTML=items.map((x,i)=>'<tr><td class="rank">'+(i+1)+'</td><td class="team">'+esc(window.teamNames?.[x.team_id]||x.team_id)+'</td>'+cell(x.played)+cell(x.won)+cell(x.drawn)+cell(x.lost)+cell(x.goals_for)+cell(x.goals_against)+cell(x.goal_difference)+cell(x.points)+'</tr>').join('');
  }
+ async function loadTeamStats(comp){
+   const panel=document.querySelector('#teams .span12');
+   try{
+     const [statsData,teamData]=await Promise.all([
+       allRows('team_season_stats',[q('equal','competition_id',[comp]),q('equal','season',[SEASON])]),
+       allRows('teams',[q('equal','competition_id',[comp]),q('equal','season',[SEASON])])
+     ]);
+     const names=Object.fromEntries((teamData.rows||[]).map(x=>[x.$id,x.name]));
+     const list=statsData.rows||[];
+     panel.innerHTML='<h2>Team statistics</h2><p class="muted">2026/27 home and away performance. Missing xG values are shown as unavailable, not zero.</p><div class="tablewrap"><table><thead><tr><th>Team</th><th class="num">Home P</th><th class="num">Home GF</th><th class="num">Home GA</th><th class="num">Away P</th><th class="num">Away GF</th><th class="num">Away GA</th><th class="num">Home xG</th><th class="num">Home xGA</th><th class="num">Away xG</th><th class="num">Away xGA</th></tr></thead><tbody>'+list.map(x=>'<tr><td class="team">'+esc(names[x.team_id]||x.team_id)+'</td>'+cell(x.home_played)+cell(x.home_goals_for)+cell(x.home_goals_against)+cell(x.away_played)+cell(x.away_goals_for)+cell(x.away_goals_against)+cell(x.home_xg)+cell(x.home_xga)+cell(x.away_xg)+cell(x.away_xga)+'</tr>').join('')+'</tbody></table></div>';
+   }catch(e){panel.innerHTML='<h2>Team statistics</h2><div class="notice">'+esc(e.message)+'</div>';}
+ }
+ async function loadFixtures(comp){
+   const panel=document.querySelector('#fixtures .span12');
+   try{
+     const [matchData,teamData]=await Promise.all([
+       allRows('matches',[q('equal','season',[SEASON]),q('equal','competition_id',[comp])]),
+       allRows('teams',[q('equal','season',[SEASON]),q('equal','competition_id',[comp])])
+     ]);
+     const names=Object.fromEntries((teamData.rows||[]).map(t=>[t.$id,t.name]));
+     const list=(matchData.rows||[]).sort((a,b)=>new Date(b.kickoff_at||0)-new Date(a.kickoff_at||0));
+     panel.innerHTML='<div class="cardhead"><h2>Fixtures & results</h2><span class="small">'+list.length+' records · '+esc($("leagueSelect").selectedOptions[0]?.textContent||'')+'</span></div><p class="muted">All fixtures loaded for the selected competition, newest first.</p><div class="tablewrap"><table><thead><tr><th>Date</th><th>Home</th><th class="num">Score</th><th>Away</th><th>Status</th></tr></thead><tbody>'+list.map(m=>'<tr><td>'+esc(m.kickoff_at?new Date(m.kickoff_at).toLocaleString():'—')+'</td><td>'+esc(names[m.home_team_id]||m.home_team_id)+'</td><td class="num">'+esc(m.home_score??'—')+' – '+esc(m.away_score??'—')+'</td><td>'+esc(names[m.away_team_id]||m.away_team_id)+'</td><td>'+esc(m.status)+'</td></tr>').join('')+'</tbody></table></div>';
+   }catch(e){panel.innerHTML='<h2>Fixtures & results</h2><div class="notice">'+esc(e.message)+'</div>';}
+ }
  async function load(){
    try{
-     const [comps,teams]=await Promise.all([rows('competitions',[q('equal','season',[SEASON])]),rows('teams',[q('equal','season',[SEASON])])]);
+     const comps=await allRows('competitions',[q('equal','season',[SEASON])]);
      const competitions=comps.rows||[];
-     window.teamNames=Object.fromEntries((teams.rows||[]).map(t=>[t.$id,t.name]));
      if(!competitions.length) throw new Error('No 2026/27 competitions were found in Appwrite.');
      const select=$('leagueSelect');
-     select.innerHTML=competitions.map((c,i)=>'<option value="'+esc(c.$id)+'">'+esc(c.name)+'</option>').join('');
+     competitions.sort((a,b)=>String(a.name).localeCompare(String(b.name)));
+     select.innerHTML=competitions.map(c=>'<option value="'+esc(c.$id)+'">'+esc(c.name)+'</option>').join('');
      $('competitionList').innerHTML=competitions.map(c=>'<div class="stat"><span>'+esc(c.name)+'</span><b style="font-size:14px;margin-top:5px">Connected</b></div>').join('');
-     const [matchData,standingsData]=await Promise.all([rows('matches',[q('equal','season',[SEASON])]),rows('standings',[q('equal','competition_id',[select.value])])]);
-     const matches=matchData.rows||[];
-     const finished=matches.filter(m=>m.home_score!==null&&m.away_score!==null);
-     const goals=finished.reduce((s,m)=>s+num(m.home_score)+num(m.away_score),0);
+     const matchSummary=await rows('matches',[q('equal','season',[SEASON])]);
+     const totalMatches=Number(matchSummary.total||0);
      const stats=document.querySelector('#overview .span8 .stats');
-     stats.innerHTML='<div class="stat"><b>'+competitions.length+'</b><span>Competitions connected</span></div><div class="stat"><b>'+num(matchData.total)+'</b><span>Matches in database</span></div><div class="stat"><b>'+goals+'</b><span>Goals in loaded results</span></div><div class="stat"><b>Live</b><span>Appwrite connection</span></div>';
-     document.querySelector('#overview .span8 .small').textContent='Showing '+finished.length+' scored matches from the first Appwrite page; database total is '+num(matchData.total)+'.';
-     fillTable(standingsData.rows||[]);
-     select.onchange=async()=>{try{const d=await rows('standings',[q('equal','competition_id',[select.value])]);fillTable(d.rows||[]);await loadTeamStats(select.value);}catch(e){setNotice(e.message);}};
-     await loadTeamStats(select.value);
-     await loadFixtures();
-     setNotice('Connected successfully. '+competitions.length+' competitions and '+num(matchData.total)+' match records are available.');
-   }catch(e){setNotice(e.message+' Check that public read access is enabled on the Appwrite tables.');}
- }
- async function loadTeamStats(comp){
-   try{
-     const [s,t]=await Promise.all([rows('team_season_stats',[q('equal','competition_id',[comp])]),rows('teams',[q('equal','competition_id',[comp]),q('equal','season',[SEASON])])]);
-     const names=Object.fromEntries((t.rows||[]).map(x=>[x.$id,x.name]));
-     const list=s.rows||[];
-     const panel=document.querySelector('#teams .span12');
-     panel.innerHTML='<h2>Team statistics</h2><p class="muted">2026/27 home and away performance. xG fields remain unavailable until advanced-statistics import.</p><div class="tablewrap"><table><thead><tr><th>Team</th><th class="num">Home P</th><th class="num">Home GF</th><th class="num">Home GA</th><th class="num">Away P</th><th class="num">Away GF</th><th class="num">Away GA</th><th class="num">Home xG</th><th class="num">Away xG</th></tr></thead><tbody>'+list.map(x=>'<tr><td class="team">'+esc(names[x.team_id]||x.team_id)+'</td>'+cell(x.home_played)+cell(x.home_goals_for)+cell(x.home_goals_against)+cell(x.away_played)+cell(x.away_goals_for)+cell(x.away_goals_against)+cell(x.home_xg)+cell(x.away_xg)+'</tr>').join('')+'</tbody></table></div>';
-   }catch(e){console.warn(e);}
- }
- async function loadFixtures(){
-   try{
-     const d=await rows('matches',[q('equal','season',[SEASON])]);
-     const list=d.rows||[];
-     const panel=document.querySelector('#fixtures .span12');
-     panel.innerHTML='<h2>Fixtures & results</h2><p class="muted">Latest 100 records returned by Appwrite. Full database total: '+num(d.total)+'.</p><div class="tablewrap"><table><thead><tr><th>Date</th><th>Home</th><th>Score</th><th>Away</th><th>Status</th></tr></thead><tbody>'+list.map(m=>'<tr><td>'+esc(m.kickoff_at?new Date(m.kickoff_at).toLocaleString():'—')+'</td><td>'+esc(window.teamNames?.[m.home_team_id]||m.home_team_id)+'</td><td class="num">'+esc(m.home_score??'—')+' – '+esc(m.away_score??'—')+'</td><td>'+esc(window.teamNames?.[m.away_team_id]||m.away_team_id)+'</td><td>'+esc(m.status)+'</td></tr>').join('')+'</tbody></table></div>';
-   }catch(e){console.warn(e);}
+     stats.innerHTML='<div class="stat"><b>'+competitions.length+'</b><span>Competitions connected</span></div><div class="stat"><b>'+totalMatches.toLocaleString()+'</b><span>Matches in database</span></div><div class="stat"><b>2026/27</b><span>Active season</span></div><div class="stat"><b>Live</b><span>Appwrite connection</span></div>';
+     document.querySelector('#overview .span8 .small').textContent='Match count is the Appwrite database total; detailed views load every record for the selected competition.';
+     async function changeCompetition(){
+       const comp=select.value;
+       const [standingData,teamData]=await Promise.all([
+         rows('standings',[q('equal','competition_id',[comp])]),
+         rows('teams',[q('equal','competition_id',[comp]),q('equal','season',[SEASON])])
+       ]);
+       window.teamNames=Object.fromEntries((teamData.rows||[]).map(t=>[t.$id,t.name]));
+       fillTable(standingData.rows||[]);
+       await Promise.all([loadTeamStats(comp),loadFixtures(comp)]);
+     }
+     select.onchange=()=>changeCompetition().catch(e=>setNotice(e.message));
+     await changeCompetition();
+     setNotice('Connected. '+competitions.length+' competitions and '+totalMatches.toLocaleString()+' match records found for 2026/27.');
+   }catch(e){setNotice(e.message+' Check public read permissions on the Appwrite tables.');}
  }
  load();
 })();
