@@ -1,0 +1,29 @@
+name: Sync Football data from PitchAPI
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: football-data-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Sync 2026/27 football data
+        env:
+          APPWRITE_ENDPOINT: https://sgp.cloud.appwrite.io/v1
+          APPWRITE_PROJECT_ID: 6b320dfa00059300888a
+          APPWRITE_DATABASE_ID: 6b320eaf0007e1c5e91a
+          APPWRITE_API_KEY: ${{ secrets.APPWRITE_API_KEY }}
+          PITCHAPI_API_KEY: ${{ secrets.PITCHAPI_API_KEY }}
+          FOOTBALL_SEASON: 2026/2027
+        run: node scripts/sync-pitchapi.mjs
