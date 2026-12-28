@@ -1,6 +1,10 @@
 name: Sync Football match statistics and xG
 
 on:
+  push:
+    paths:
+      - "scripts/sync-match-stats.mjs"
+      - ".github/workflows/sync-match-stats.yml"
   workflow_dispatch:
     inputs:
       competition:
@@ -47,7 +51,7 @@ jobs:
       fail-fast: false
       max-parallel: 1
       matrix:
-        competition: ${{ github.event_name == 'schedule' && fromJSON('["premier-league","la-liga","bundesliga","serie-a","ligue-1","champions-league","europa-league","super-lig","eredivisie","saudi-pro-league"]') || (inputs.competition == 'all' && fromJSON('["premier-league","la-liga","bundesliga","serie-a","ligue-1","champions-league","europa-league","super-lig","eredivisie","saudi-pro-league"]') || fromJSON(format('["{0}"]', inputs.competition))) }}
+        competition: ${{ (github.event_name == 'schedule' || github.event_name == 'push' || inputs.competition == 'all') && fromJSON('["premier-league","la-liga","bundesliga","serie-a","ligue-1","champions-league","europa-league","super-lig","eredivisie","saudi-pro-league"]') || fromJSON(format('["{0}"]', inputs.competition)) }}
     steps:
       - uses: actions/checkout@v4
       - name: Import match-level statistics and xG
@@ -60,5 +64,5 @@ jobs:
           FOOTBALL_SEASON: 2026/2027
           COMPETITION_KEY: ${{ matrix.competition }}
           DAYS_BACK: ${{ github.event_name == 'schedule' && '14' || inputs.days_back }}
-          FORCE_REFRESH: ${{ github.event_name == 'workflow_dispatch' && inputs.refresh_existing && 'true' || 'false' }}
+          FORCE_REFRESH: ${{ github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.refresh_existing) && 'true' || 'false' }}
         run: node scripts/sync-match-stats.mjs
