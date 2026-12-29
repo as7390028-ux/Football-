@@ -93,35 +93,38 @@ function estimateRho(matches: Row[], leagueHome: number, leagueAway: number) {
   return (lo+hi)/2;
 }
 
-function fitDixonColes(matches: Row[], leagueHome: number, leagueAway: number) {
-  const ids=Array.from(new Set(matches.flatMap(m=>[String(m.home_team_id),String(m.away_team_id)])));
+function fitDixonColes(matches: Row[], leagueHome: number, leagueAway: number, halfLifeDays = 180) {
+  const valid=matches.filter(m=>Number.isFinite(Date.parse(String(m.kickoff_at||""))) && Number.isInteger(Number(m.home_score)) && Number.isInteger(Number(m.away_score)));
+  const ids=Array.from(new Set(valid.flatMap(m=>[String(m.home_team_id),String(m.away_team_id)])));
   const index=Object.fromEntries(ids.map((id,i)=>[id,i]));
   const count=ids.length;
-  const attack=Array(count).fill(0), defence=Array(count).fill(0);
-  let mu=Math.log(Math.sqrt(leagueHome*leagueAway));
-  let homeAdv=0.5*Math.log(leagueHome/leagueAway), rho=0;
-  const params=[...attack,...defence,mu,homeAdv,rho];
-  const first=Array(params.length).fill(0), second=Array(params.length).fill(0);
-  const beta1=.9,beta2=.999,eps=1e-8,lr=.018;
-  const observations=matches.map(m=>({h:index[String(m.home_team_id)],a:index[String(m.away_team_id)],hg:Number(m.home_score),ag:Number(m.away_score)})).filter(x=>Number.isInteger(x.h)&&Number.isInteger(x.a)&&Number.isFinite(x.hg)&&Number.isFinite(x.ag));
-  for(let step=1;step<=650;step++){
+  if(!valid.length||!count) throw new Error("No valid training observations for Dixon–Coles fitting.");
+  const latest=Math.max(...valid.map(m=>Date.parse(String(m.kickoff_at))));
+  const observations=valid.map(m=>({h:index[String(m.home_team_id)],a:index[String(m.away_team_id)],hg:Number(m.home_score),ag:Number(m.away_score),weight:Math.exp(-Math.LN2*Math.max(0,(latest-Date.parse(String(m.kickoff_at)))/86400000)/halfLifeDays)})).filter(x=>Number.isInteger(x.h)&&Number.isInteger(x.a)&&x.hg>=0&&x.ag>=0);
+  const weightTotal=observations.reduce((v,x)=>v+x.weight,0);
+  const params=[...Array(count).fill(0),...Array(count).fill(0),Math.log(Math.sqrt(leagueHome*leagueAway)),.5*Math.log(leagueHome/leagueAway),0];
+  const first=Array(params.length).fill(0),second=Array(params.length).fill(0);
+  const beta1=.9,beta2=.999,eps=1e-8,lr=.012;
+  const maxRate=Math.max(leagueHome,leagueAway,4);
+  const rhoBound=Math.min(.2,.95/(maxRate*maxRate));
+  for(let step=1;step<=1000;step++){
     const g=Array(params.length).fill(0);
     for(const x of observations){
       const ih=x.h,ia=x.a;
       const lh=Math.max(.03,Math.min(8,Math.exp(params[2*count]+params[2*count+1]+params[ih]-params[count+ia])));
       const la=Math.max(.03,Math.min(8,Math.exp(params[2*count]+params[ia]-params[count+ih])));
+      const r=params[2*count+2];
       let tau=1,dH=0,dA=0,dR=0;
-      if(x.hg===0&&x.ag===0){tau=1-lh*la*params[2*count+2];dH=-lh*la*params[2*count+2];dA=dH;dR=-lh*la;}
-      else if(x.hg===0&&x.ag===1){tau=1+lh*params[2*count+2];dH=lh*params[2*count+2];dR=lh;}
-      else if(x.hg===1&&x.ag===0){tau=1+la*params[2*count+2];dA=la*params[2*count+2];dR=la;}
-      else if(x.hg===1&&x.ag===1){tau=1-params[2*count+2];dR=-1;}
-      tau=Math.max(tau,1e-7);
-      const gh=x.hg-lh+dH/tau,ga=x.ag-la+dA/tau;
+      if(x.hg===0&&x.ag===0){tau=1-lh*la*r;dH=-lh*la*r;dA=dH;dR=-lh*la;}
+      else if(x.hg===0&&x.ag===1){tau=1+lh*r;dH=lh*r;dR=lh;}
+      else if(x.hg===1&&x.ag===0){tau=1+la*r;dA=la*r;dR=la;}
+      else if(x.hg===1&&x.ag===1){tau=1-r;dR=-1;}
+      if(!(tau>0)) throw new Error("Dixon–Coles fit reached an invalid low-score correction; fitting stopped.");
+      const gh=(x.hg-lh+dH/tau)*x.weight,ga=(x.ag-la+dA/tau)*x.weight;
       g[2*count]+=gh+ga;g[2*count+1]+=gh;g[ih]+=gh;g[count+ia]-=gh;
-      g[ia]+=ga;g[count+ih]-=ga;g[2*count+2]+=dR/tau;
+      g[ia]+=ga;g[count+ih]-=ga;g[2*count+2]+=(dR/tau)*x.weight;
     }
-    const denom=Math.max(1,observations.length);
-    for(let j=0;j<g.length;j++)g[j]/=denom;
+    for(let j=0;j<g.length;j++)g[j]/=Math.max(1e-9,weightTotal);
     for(let j=0;j<2*count;j++)g[j]-=.025*params[j];
     g[2*count+1]-=.01*params[2*count+1];
     for(let j=0;j<params.length;j++){
@@ -130,14 +133,14 @@ function fitDixonColes(matches: Row[], leagueHome: number, leagueAway: number) {
       const m=first[j]/(1-Math.pow(beta1,step)),v=second[j]/(1-Math.pow(beta2,step));
       params[j]+=lr*m/(Math.sqrt(v)+eps);
     }
-    params[2*count+2]=Math.max(-.2,Math.min(.2,params[2*count+2]));
+    params[2*count+2]=Math.max(-rhoBound,Math.min(rhoBound,params[2*count+2]));
     let meanA=0,meanD=0;
     for(let j=0;j<count;j++){meanA+=params[j];meanD+=params[count+j];}
-    meanA/=Math.max(1,count);meanD/=Math.max(1,count);
+    meanA/=count;meanD/=count;
     for(let j=0;j<count;j++){params[j]-=meanA;params[count+j]-=meanD;}
     params[2*count]+=meanA-meanD;
   }
-  return {attack:Object.fromEntries(ids.map((id,i)=>[id,params[i]])),defence:Object.fromEntries(ids.map((id,i)=>[id,params[count+i]])),mu:params[2*count],homeAdv:params[2*count+1],rho:params[2*count+2],observations:observations.length};
+  return {attack:Object.fromEntries(ids.map((id,i)=>[id,params[i]])),defence:Object.fromEntries(ids.map((id,i)=>[id,params[count+i]])),mu:params[2*count],homeAdv:params[2*count+1],rho:params[2*count+2],observations:observations.length,halfLifeDays};
 }
 
 const pct = (v: number) => `${(v*100).toFixed(1)}%`;
@@ -189,7 +192,7 @@ export default function Home() {
   const [tableMinGD,setTableMinGD]=useState("");
   const [backtestBusy,setBacktestBusy]=useState(false);
   const [backtestError,setBacktestError]=useState("");
-  const [backtestResult,setBacktestResult]=useState<null|{tested:number;skipped:number;trainingStart:number;trainingEnd:number;accuracy:number;brier:number;logLoss:number;goalMae:number;rho:number}>(null);
+  const [backtestResult,setBacktestResult]=useState<null|{tested:number;skipped:number;trainingStart:number;trainingEnd:number;accuracy:number;brier:number;logLoss:number;goalMae:number;rho:number;baselineAccuracy:number;baselineBrier:number;baselineLogLoss:number;baselineGoalMae:number;halfLifeDays:number;testFrom:string;testTo:string}>(null);
 
   const teamNames=useMemo(()=>Object.fromEntries(teams.map(t=>[t.$id,t.name||t.short_name||t.$id])),[teams]);
   const teamById=useMemo(()=>Object.fromEntries(teams.map(t=>[t.$id,t])),[teams]);
@@ -327,7 +330,7 @@ export default function Home() {
       }).sort((a,b)=>new Date(String(a.kickoff_at)).getTime()-new Date(String(b.kickoff_at)).getTime());
       const minimumTraining=30;
       if(finished.length<=minimumTraining){throw new Error("Not enough completed matches. At least 31 valid results are needed for a chronological test.");}
-      let tested=0,skipped=0,correct=0,brierSum=0,logLossSum=0,goalMaeSum=0,rhoSum=0;
+      let tested=0,skipped=0,correct=0,brierSum=0,logLossSum=0,goalMaeSum=0,rhoSum=0,baseCorrect=0,baseBrier=0,baseLogLoss=0,baseGoalMae=0;
       // Never train on a fixture sharing the test kickoff timestamp.
       let testStart=minimumTraining;
       while(testStart<finished.length && new Date(String(finished[testStart].kickoff_at)).getTime()===new Date(String(finished[testStart-1].kickoff_at)).getTime()) testStart++;
@@ -349,7 +352,7 @@ export default function Home() {
         }
         const leagueHome=homeGoals/train.length,leagueAway=awayGoals/train.length;
         if(!(leagueHome>0&&leagueAway>0)){skipped+=batch.length;i=batchEnd;continue;}
-        const fitted=fitDixonColes(train,leagueHome,leagueAway);
+        const fitted=fitDixonColes(train,leagueHome,leagueAway,180);
         const fittedRho=fitted.rho;
         for(const fixture of batch){
           const hs=stats[String(fixture.home_team_id)],as=stats[String(fixture.away_team_id)];
@@ -370,12 +373,21 @@ export default function Home() {
           grid.forEach((row,h)=>row.forEach((p,a)=>{total+=p;eh+=h*p;ea+=a*p;}));
           goalMaeSum+=(Math.abs(eh/total-actualH)+Math.abs(ea/total-actualA))/2;
           rhoSum+=fittedRho;
+          const baseGrid=scoreMatrix(leagueHome,leagueAway,0,false);
+          const baseProb=probabilities(baseGrid);
+          const baseOutcomes=[baseProb.home,baseProb.draw,baseProb.away];
+          if(baseOutcomes.indexOf(Math.max(...baseOutcomes))===actual)baseCorrect++;
+          baseBrier+=baseOutcomes.reduce((sum,p,j)=>sum+(p-(j===actual?1:0))**2,0);
+          baseLogLoss-=Math.log(Math.max(1e-12,baseOutcomes[actual]));
+          let baseTotal=0,baseEh=0,baseEa=0;
+          baseGrid.forEach((row,h)=>row.forEach((p,a)=>{baseTotal+=p;baseEh+=h*p;baseEa+=a*p;}));
+          baseGoalMae+=(Math.abs(baseEh/baseTotal-actualH)+Math.abs(baseEa/baseTotal-actualA))/2;
           tested++;
         }
         i=batchEnd;
       }
       if(!tested)throw new Error("No test matches could be evaluated. Teams need prior home and away records, and league scoring averages must be positive.");
-      setBacktestResult({tested,skipped,trainingStart:minimumTraining,trainingEnd:finished.length-1,accuracy:correct/tested,brier:brierSum/tested,logLoss:logLossSum/tested,goalMae:goalMaeSum/tested,rho:rhoSum/tested});
+      setBacktestResult({tested,skipped,trainingStart:minimumTraining,trainingEnd:finished.length-1,accuracy:correct/tested,brier:brierSum/tested,logLoss:logLossSum/tested,goalMae:goalMaeSum/tested,rho:rhoSum/tested,baselineAccuracy:baseCorrect/tested,baselineBrier:baseBrier/tested,baselineLogLoss:baseLogLoss/tested,baselineGoalMae:baseGoalMae/tested,halfLifeDays:180,testFrom:String(finished[testStart]?.kickoff_at||""),testTo:String(finished[finished.length-1]?.kickoff_at||"")});
     } catch(e) {setBacktestError(e instanceof Error?e.message:"Backtest failed.");}
     finally {setBacktestBusy(false);}
   };
@@ -436,7 +448,7 @@ export default function Home() {
           <p className="small">Tests the team home/away Dixon–Coles calculator against later completed matches in {modelLeagueName}. Each forecast uses only matches played before that fixture. A two-match shrinkage is applied to team rates; attack, defence, home advantage and ρ are jointly fitted for each forecast using only earlier training results; future results are not used.</p>
           <button className="matchopen" onClick={runChronologicalBacktest} disabled={backtestBusy||!modelLeagueId}>{backtestBusy?"Running chronological test…":"Run chronological backtest"}</button>
           {backtestError&&<div className="notice error" role="alert">{backtestError}</div>}
-          {backtestResult&&<><div className="stats backtest-stats"><Stat value={backtestResult.tested.toLocaleString()} label="Test matches"/><Stat value={pct(backtestResult.accuracy)} label="1X2 accuracy"/><Stat value={backtestResult.brier.toFixed(3)} label="Mean 1X2 Brier score"/><Stat value={backtestResult.logLoss.toFixed(3)} label="Mean 1X2 log loss"/><Stat value={backtestResult.goalMae.toFixed(3)} label="Mean goals MAE"/><Stat value={backtestResult.rho.toFixed(3)} label="Mean fitted ρ"/><Stat value={backtestResult.skipped.toLocaleString()} label="Skipped matches"/></div><p className="small">Training starts with {backtestResult.trainingStart} earlier results and expands one match at a time. Lower Brier, log loss and goal MAE are better; higher accuracy is better. Mean fitted ρ is averaged across test forecasts. Parameters are estimated by maximizing the Dixon–Coles likelihood with constrained ρ and regularized team strengths. The 0–8 score grid is normalized before scoring.</p></>}
+          {backtestResult&&<><div className="stats backtest-stats"><Stat value={backtestResult.tested.toLocaleString()} label="Test matches"/><Stat value={pct(backtestResult.accuracy)} label="1X2 accuracy"/><Stat value={backtestResult.brier.toFixed(3)} label="Mean 1X2 Brier score"/><Stat value={backtestResult.logLoss.toFixed(3)} label="Mean 1X2 log loss"/><Stat value={backtestResult.goalMae.toFixed(3)} label="Mean goals MAE"/><Stat value={backtestResult.rho.toFixed(3)} label="Mean fitted ρ"/><Stat value={backtestResult.skipped.toLocaleString()} label="Skipped matches"/></div><h3 className="result-heading">League-average Poisson baseline · same test matches</h3><div className="stats backtest-stats"><Stat value={pct(backtestResult.baselineAccuracy)} label="Baseline 1X2 accuracy"/><Stat value={backtestResult.baselineBrier.toFixed(3)} label="Baseline Brier"/><Stat value={backtestResult.baselineLogLoss.toFixed(3)} label="Baseline log loss"/><Stat value={backtestResult.baselineGoalMae.toFixed(3)} label="Baseline goals MAE"/></div><p className="small">Chronological test window: {escDate(backtestResult.testFrom)} to {escDate(backtestResult.testTo)}. Training starts with {backtestResult.trainingStart} earlier results and expands by kickoff batch. The Dixon–Coles fit uses exponential time-decay weighting (180-day half-life), jointly fitted attack/defence strengths, home advantage and constrained ρ. Baseline and model use exactly the same test fixtures. Lower Brier, log loss and goal MAE are better; higher accuracy is better.</p></>}
           <p className="small muted">This is a validation report, not a guarantee of future performance. If the season has too few completed fixtures, the test will report insufficient data rather than invent a score.</p>
         </div>
         <div className="card span12"><h2>Model notes</h2><p className="muted">The league home/away scoring averages form the baseline. Team attack and defence use the matching home/away splits. Dixon–Coles adjusts low scores (0–0, 0–1, 1–0, 1–1) with ρ. Results are educational estimates, not guarantees; ρ needs historical calibration and validation.</p></div>
