@@ -71,8 +71,9 @@ function fitDixonColes(matches: Row[], leagueHome: number, leagueAway: number, h
   for(let step=1;step<=1000;step++){
     let maxLambdaH=.03,maxLambdaA=.03;
     for(const x of observations){
-      maxLambdaH=Math.max(maxLambdaH,Math.exp(params[2*count]+params[2*count+1]+params[x.h]-params[count+x.a]));
-      maxLambdaA=Math.max(maxLambdaA,Math.exp(params[2*count]+params[x.a]-params[count+x.h]));
+      const minLog=Math.log(.03),maxLog=Math.log(8);
+      maxLambdaH=Math.max(maxLambdaH,Math.exp(Math.max(minLog,Math.min(maxLog,params[2*count]+params[2*count+1]+params[x.h]-params[count+x.a]))));
+      maxLambdaA=Math.max(maxLambdaA,Math.exp(Math.max(minLog,Math.min(maxLog,params[2*count]+params[x.a]-params[count+x.h]))));
     }
     const safeMagnitude=Math.max(maxLambdaH*maxLambdaA,maxLambdaH,maxLambdaA,1);
     const rhoLower=-Math.min(.2,.95/safeMagnitude);
