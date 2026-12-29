@@ -35,7 +35,11 @@ async function fetchRows(table: string, queries: string[] = [], all = false): Pr
 function poisson(k: number, lambda: number) { let p = Math.exp(-lambda); for (let i=1;i<=k;i++) p *= lambda/i; return p; }
 function scoreMatrix(home: number, away: number, rho = 0, dc = false) {
   const grid: number[][] = [];
-  for (let h=0;h<=8;h++) { grid[h]=[]; for(let a=0;a<=8;a++) {
+  // Expand the score support with the expected scoring rate so tail probability
+  // is negligible for ordinary football lambdas instead of truncating at 8.
+  const peak = Math.max(home, away);
+  const maxGoals = Math.min(20, Math.max(10, Math.ceil(peak + 8 * Math.sqrt(peak) + 2)));
+  for (let h=0;h<=maxGoals;h++) { grid[h]=[]; for(let a=0;a<=maxGoals;a++) {
     let p=poisson(h,home)*poisson(a,away);
     if(dc) { let tau=1; if(h===0&&a===0) tau=1-home*away*rho; else if(h===0&&a===1) tau=1+home*rho; else if(h===1&&a===0) tau=1+away*rho; else if(h===1&&a===1) tau=1-rho; p*=Math.max(0,tau); }
     grid[h][a]=p;
