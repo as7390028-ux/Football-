@@ -27,7 +27,17 @@
 <section id="models" class="tab grid hidden">
 <div class="card span6"><h2>Poisson goal calculator</h2><p class="small">Educational probability calculator. Enter expected goals (λ) for each team.</p><div class="control"><label for="homeLambda">Home expected goals (λ)</label><input id="homeLambda" type="number" min="0.05" max="6" step=".05" value="1.45"></div><div class="control"><label for="awayLambda">Away expected goals (λ)</label><input id="awayLambda" type="number" min="0.05" max="6" step=".05" value="1.10"></div><button class="btn" id="calcPoisson">Calculate probabilities</button><div id="poissonOutput" class="result" aria-live="polite">Enter values and calculate.</div></div>
 <div class="card span6"><h2>Manual Dixon–Coles score calculator</h2><p class="small">Applies the original four-case Dixon–Coles low-score correction to independent Poisson score probabilities. Enter λ, μ and ρ manually.</p><div class="control"><label for="dcHome">Home expected goals (λ)</label><input id="dcHome" type="number" min=".05" max="6" step=".05" value="1.45"></div><div class="control"><label for="dcAway">Away expected goals (μ)</label><input id="dcAway" type="number" min=".05" max="6" step=".05" value="1.10"></div><div class="control"><label for="rho">ρ low-score correlation parameter</label><input id="rho" type="number" min="-.3" max=".3" step=".01" value="-.08"></div><button class="btn" id="calcDC">Calculate adjusted score grid</button><div id="dcOutput" class="result" aria-live="polite">Set model inputs to view the adjusted score probabilities.</div></div>
-<div class="card span12"><h2>Model notes</h2><p class="muted">The manual calculator implements the original Dixon–Coles score-probability correction on top of independent Poisson probabilities. It is not yet the complete fitted 1997 model: team attack/defence parameters, home advantage, ρ and the time-decay parameter ξ still need to be estimated by maximizing the time-weighted likelihood on historical training matches. The displayed score grid is truncated at 0–8 goals and renormalized, so probabilities are an approximation. Validate on later, unseen matches before reporting accuracy. Outputs are uncertain and are not guarantees.</p></div>
+<div class="card span12" id="fittedDcCard">
+<h2>Fitted Dixon–Coles model</h2>
+<p class="small">Fits attack, defensive-concession, home-advantage and ρ parameters by maximizing a time-decay-weighted Dixon–Coles likelihood from completed matches in the selected competition.</p>
+<div class="stats" style="margin:12px 0">
+<div class="control"><label for="dcHalfLife">Time-decay half-life (days)</label><input id="dcHalfLife" type="number" min="30" max="1000" step="10" value="180"></div>
+<div class="control"><label for="dcFitHome">Home team</label><select id="dcFitHome"></select></div>
+<div class="control"><label for="dcFitAway">Away team</label><select id="dcFitAway"></select></div>
+<div class="control"><label>&nbsp;</label><button class="btn" id="fitDcButton">Fit model from completed matches</button></div>
+</div>
+<div id="fittedDcOutput" class="result" aria-live="polite">Choose a competition and fit the model. At least 30 completed matches involving at least 4 teams are required.</div>
+</div><div class="card span12"><h2>Model notes</h2><p class="muted">The manual calculator implements the original Dixon–Coles score-probability correction on top of independent Poisson probabilities. It is not yet the complete fitted 1997 model: team attack/defence parameters, home advantage, ρ and the time-decay parameter ξ still need to be estimated by maximizing the time-weighted likelihood on historical training matches. The displayed score grid is truncated at 0–8 goals and renormalized, so probabilities are an approximation. Validate on later, unseen matches before reporting accuracy. Outputs are uncertain and are not guarantees.</p></div>
 </section>
 <footer class="footer">FOOTBALL · 2026/27 · Statistical information and educational modelling. Data connection pending.</footer>
 </main>
@@ -104,6 +114,99 @@ document.getElementById('calcDC').onclick=()=>{let l=+dcHome.value,m=+dcAway.val
      const list=(matchData.rows||[]).sort((a,b)=>new Date(b.kickoff_at||0)-new Date(a.kickoff_at||0));
      panel.innerHTML='<div class="cardhead"><h2>Fixtures & results</h2><span class="small">'+list.length+' records · '+esc($("leagueSelect").selectedOptions[0]?.textContent||'')+'</span></div><p class="muted">All fixtures loaded for the selected competition, newest first.</p><div class="tablewrap"><table><thead><tr><th>Date</th><th>Home</th><th class="num">Score</th><th>Away</th><th>Status</th></tr></thead><tbody>'+list.map(m=>'<tr><td>'+esc(m.kickoff_at?new Date(m.kickoff_at).toLocaleString():'—')+'</td><td>'+esc(names[m.home_team_id]||m.home_team_id)+'</td><td class="num">'+esc(m.home_score??'—')+' – '+esc(m.away_score??'—')+'</td><td>'+esc(names[m.away_team_id]||m.away_team_id)+'</td><td>'+esc(m.status)+'</td></tr>').join('')+'</tbody></table></div>';
    }catch(e){panel.innerHTML='<h2>Fixtures & results</h2><div class="notice">'+esc(e.message)+'</div>';}
+ }
+
+ function dcTau(x,y,l,m,r){
+   if(x===0&&y===0)return 1-l*m*r;
+   if(x===0&&y===1)return 1+l*r;
+   if(x===1&&y===0)return 1+m*r;
+   if(x===1&&y===1)return 1-r;
+   return 1;
+ }
+ function fitDixonColes(matches,halfLifeDays){
+   const valid=matches.filter(m=>m.status==='finished'&&m.home_score!==null&&m.home_score!==undefined&&m.away_score!==null&&m.away_score!==undefined&&Number.isInteger(Number(m.home_score))&&Number.isInteger(Number(m.away_score))&&m.home_team_id&&m.away_team_id&&m.home_team_id!==m.away_team_id&&Number(m.home_score)>=0&&Number(m.away_score)>=0);
+   const ids=[...new Set(valid.flatMap(m=>[m.home_team_id,m.away_team_id]))].sort();
+   if(valid.length<30||ids.length<4)throw new Error('Insufficient training data: need at least 30 finished matches involving 4 or more teams. Found '+valid.length+' matches and '+ids.length+' teams.');
+   const index=Object.fromEntries(ids.map((id,i)=>[id,i])),n=ids.length,dim=2*n+2;
+   const now=Date.now(),half=Math.max(30,Number(halfLifeDays)||180);
+   const data=valid.map(m=>({h:index[m.home_team_id],a:index[m.away_team_id],x:Number(m.home_score),y:Number(m.away_score),date:Date.parse(m.kickoff_at||m.date||'')||now,weight:Math.exp(-Math.LN2*Math.max(0,(now-(Date.parse(m.kickoff_at||m.date||'')||now))/86400000)/half)}));
+   const theta=new Array(dim).fill(0);theta[2*n]=Math.log(1.35);theta[2*n+1]=-.05;
+   const m1=new Array(dim).fill(0),m2=new Array(dim).fill(0),steps=1100,beta1=.9,beta2=.999,eps=1e-8;
+   let finalLoss=0;
+   for(let step=1;step<=steps;step++){
+     const g=new Array(dim).fill(0);let weightSum=0,loss=0;
+     for(const z of data){
+       const ah=theta[z.h],da=theta[n+z.a],aa=theta[z.a],dh=theta[n+z.h];
+       const L=Math.max(-5,Math.min(3,theta[2*n]+ah+da)),M=Math.max(-5,Math.min(3,aa+dh));
+       const l=Math.exp(L),mu=Math.exp(M),rho=theta[2*n+1],tau=dcTau(z.x,z.y,l,mu,rho);
+       if(!(tau>0)&&Number.isFinite(tau))continue;
+       if(!Number.isFinite(tau)||tau<=0)continue;
+       const w=z.weight,dl=z.x-l,dm=z.y-mu;
+       let dL=dl,dM=dm,dR=0;
+       if(z.x===0&&z.y===0){dL-=l*mu*rho/tau;dM-=l*mu*rho/tau;dR=-l*mu/tau;}
+       else if(z.x===0&&z.y===1){dL+=l*rho/tau;dR=l/tau;}
+       else if(z.x===1&&z.y===0){dM+=mu*rho/tau;dR=mu/tau;}
+       else if(z.x===1&&z.y===1){dR=-1/tau;}
+       g[z.h]+=w*dL;g[n+z.a]+=w*dL;g[z.a]+=w*dM;g[n+z.h]+=w*dM;g[2*n]+=w*dL;g[2*n+1]+=w*dR;
+       loss+=w*(z.x*L-l-(z.x?Array.from({length:z.x},(_,i)=>Math.log(i+1)).reduce((a,b)=>a+b,0):0)+z.y*M-mu-(z.y?Array.from({length:z.y},(_,i)=>Math.log(i+1)).reduce((a,b)=>a+b,0):0)+Math.log(tau));
+       weightSum+=w;
+     }
+     if(!weightSum)throw new Error('Could not calculate a valid likelihood for these matches.');
+     for(let j=0;j<dim;j++){
+       const grad=Math.max(-5,Math.min(5,g[j]/weightSum));
+       m1[j]=beta1*m1[j]+(1-beta1)*grad;m2[j]=beta2*m2[j]+(1-beta2)*grad*grad;
+       const mh=m1[j]/(1-Math.pow(beta1,step)),vh=m2[j]/(1-Math.pow(beta2,step));
+       theta[j]+=0.025*mh/(Math.sqrt(vh)+eps);
+     }
+     const meanA=theta.slice(0,n).reduce((a,b)=>a+b,0)/n,meanD=theta.slice(n,2*n).reduce((a,b)=>a+b,0)/n;
+     for(let i=0;i<n;i++){theta[i]=Math.max(-1.8,Math.min(1.8,theta[i]-meanA));theta[n+i]=Math.max(-1.8,Math.min(1.8,theta[n+i]-meanD));}
+     theta[2*n]=Math.max(-.5,Math.min(.8,theta[2*n]));
+     theta[2*n+1]=Math.max(-.2,Math.min(.2,theta[2*n+1]));
+     finalLoss=loss/weightSum;
+   }
+   return {ids,index,attack:theta.slice(0,n),defence:theta.slice(n,2*n),homeAdv:theta[2*n],rho:theta[2*n+1],matches:valid.length,teams:ids.length,halfLife:half,weightedLogLikelihood:finalLoss};
+ }
+ function fittedProbabilities(model,homeId,awayId){
+   const hi=model.index[homeId],ai=model.index[awayId];
+   if(hi===undefined||ai===undefined||homeId===awayId)throw new Error('Select two different teams with training data.');
+   const l=Math.exp(model.homeAdv+model.attack[hi]+model.defence[ai]),mu=Math.exp(model.attack[ai]+model.defence[hi]),grid=[];
+   let total=0,home=0,draw=0,away=0,btts=0,over15=0,over25=0,over35=0;
+   for(let x=0;x<=10;x++)for(let y=0;y<=10;y++){
+     const tau=dcTau(x,y,l,mu,model.rho);
+     const p=poisson(x,l)*poisson(y,mu)*tau;
+     if(p<0||!Number.isFinite(p))continue;
+     grid.push({x,y,p});total+=p;
+   }
+   for(const z of grid){const p=z.p/total;if(z.x>z.y)home+=p;else if(z.x===z.y)draw+=p;else away+=p;if(z.x>0&&z.y>0)btts+=p;if(z.x+z.y>=2)over15+=p;if(z.x+z.y>=3)over25+=p;if(z.x+z.y>=4)over35+=p;}
+   grid.sort((a,b)=>b.p-a.p);
+   return {l,mu,home,draw,away,btts,over15,over25,over35,top:grid.slice(0,5).map(z=>z.x+'–'+z.y+' '+pct(z.p/total))};
+ }
+ let fittedDcModel=null;
+ function populateFittedTeams(){
+   if(!fittedDcModel)return;
+   const opts=fittedDcModel.ids.map(id=>'<option value="'+esc(id)+'">'+esc(window.teamNames?.[id]||id)+'</option>').join('');
+   $('dcFitHome').innerHTML=opts;$('dcFitAway').innerHTML=opts;
+   if(fittedDcModel.ids.length>1)$('dcFitAway').selectedIndex=1;
+ }
+ $('fitDcButton').onclick=async()=>{
+   const out=$('fittedDcOutput'),button=$('fitDcButton'),comp=$('leagueSelect').value;
+   if(!comp){out.textContent='Select a competition first.';return;}
+   button.disabled=true;button.textContent='Fitting…';out.textContent='Loading completed matches and estimating parameters…';
+   try{
+     const data=await allRows('matches',[q('equal','season',[SEASON]),q('equal','competition_id',[comp])]);
+     fittedDcModel=fitDixonColes(data.rows||[],$('dcHalfLife').value);populateFittedTeams();
+     const model=fittedDcModel;
+     out.innerHTML='<b>Model fitted successfully</b><p class="small">'+model.matches+' completed matches · '+model.teams+' teams · '+model.halfLife+'-day half-life</p><p class="small">Home advantage γ = '+Math.exp(model.homeAdv).toFixed(3)+' · ρ = '+model.rho.toFixed(4)+' · weighted log-likelihood per weight = '+model.weightedLogLikelihood.toFixed(4)+'</p><p class="small">Choose home and away teams above to generate a fixture forecast. Estimates are fitted to the available 2026/27 matches only.</p>';
+     $('dcFitHome').onchange=renderFittedForecast;$('dcFitAway').onchange=renderFittedForecast;renderFittedForecast();
+   }catch(e){fittedDcModel=null;out.textContent=e.message||String(e);}
+   finally{button.disabled=false;button.textContent='Fit model from completed matches';}
+ };
+ function renderFittedForecast(){
+   if(!fittedDcModel)return;
+   try{
+     const p=fittedProbabilities(fittedDcModel,$('dcFitHome').value,$('dcFitAway').value);
+     $('fittedDcOutput').innerHTML='<b>Fitted forecast</b><p class="small">Expected goals: home λ '+p.l.toFixed(3)+' · away μ '+p.mu.toFixed(3)+'</p><div class="stats"><div class="stat"><b>'+pct(p.home)+'</b><span>Home win</span></div><div class="stat"><b>'+pct(p.draw)+'</b><span>Draw</span></div><div class="stat"><b>'+pct(p.away)+'</b><span>Away win</span></div><div class="stat"><b>'+pct(p.btts)+'</b><span>BTTS yes</span></div></div><p class="small">Over 1.5: '+pct(p.over15)+' · Over 2.5: '+pct(p.over25)+' · Over 3.5: '+pct(p.over35)+'</p><p class="small">Most likely scores: '+p.top.join(' · ')+'</p><p class="small">Fitted on '+fittedDcModel.matches+' matches. This is an in-sample parameter fit, not an accuracy score; use later unseen matches for evaluation.</p>';
+   }catch(e){$('fittedDcOutput').textContent=e.message;}
  }
  async function load(){
    try{
