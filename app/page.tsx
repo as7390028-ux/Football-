@@ -88,7 +88,7 @@ export default function Home() {
   const teamById=useMemo(()=>Object.fromEntries(teams.map(t=>[t.$id,t])),[teams]);
   const selectedName=competitions.find(c=>c.$id===selected)?.name||"Competition";
   const allTeamNames=useMemo(()=>Object.fromEntries(allTeams.map(t=>[t.$id,t.name||t.short_name||t.$id])),[allTeams]);
-  const directoryRows=useMemo(()=>allTeamStats.map(s=>({...s,team:allTeams.find(t=>String(t.$id)===String(s.team_id))})).filter(s=>s.team),[allTeamStats,allTeams]);
+  const directoryRows=useMemo<Array<Row & {team?:Row}>>(()=>allTeamStats.map(s=>({...s,team:allTeams.find(t=>String(t.$id)===String(s.team_id))})).filter((s):s is Row & {team:Row}=>Boolean(s.team)),[allTeamStats,allTeams]);
   const filteredDirectoryRows=useMemo(()=>{const term=teamDirectorySearch.trim().toLowerCase();return directoryRows.filter(s=>{const team=s.team;const comp=competitions.find(x=>x.$id===team?.competition_id)?.name||"";return !term||[team?.name,team?.short_name,comp].join(" ").toLowerCase().includes(term);}).sort((a,b)=>String(a.team?.name||"").localeCompare(String(b.team?.name||"")));},[directoryRows,teamDirectorySearch,competitions]);
   const directorySelected=directoryRows.find(s=>String(s.team_id)===directoryTeamId)||filteredDirectoryRows[0];
   const sortedTeamStats=useMemo(()=>[...teamStats].sort((a,b)=>String(teamNames[a.team_id]||a.team_id).localeCompare(String(teamNames[b.team_id]||b.team_id))),[teamStats,teamNames]);
