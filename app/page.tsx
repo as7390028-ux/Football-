@@ -163,7 +163,7 @@ export default function Home() {
   const [tableMinGD,setTableMinGD]=useState("");
   const [backtestBusy,setBacktestBusy]=useState(false);
   const [backtestError,setBacktestError]=useState("");
-  const [backtestResult,setBacktestResult]=useState<null|{tested:number;skipped:number;trainingStart:number;trainingEnd:number;accuracy:number;brier:number;logLoss:number;goalMae:number;rho:number;baselineAccuracy:number;baselineBrier:number;baselineLogLoss:number;baselineGoalMae:number;halfLifeDays:number;testFrom:string;testTo:string}>(null);
+  const [backtestResult,setBacktestResult]=useState<null|{tested:number;skipped:number;trainingStart:number;trainingEnd:number;accuracy:number;brier:number;logLoss:number;goalMae:number;rho:number;baselineAccuracy:number;baselineBrier:number;baselineLogLoss:number;baselineGoalMae:number;teamBaselineAccuracy:number;teamBaselineBrier:number;teamBaselineLogLoss:number;teamBaselineGoalMae:number;halfLifeDays:number;testFrom:string;testTo:string}>(null);
 
   const teamNames=useMemo(()=>Object.fromEntries(teams.map(t=>[t.$id,t.name||t.short_name||t.$id])),[teams]);
   const teamById=useMemo(()=>Object.fromEntries(teams.map(t=>[t.$id,t])),[teams]);
@@ -322,7 +322,7 @@ export default function Home() {
       const minimumTraining=30;
       if(finished.length<=minimumTraining){throw new Error("Not enough completed matches. At least 31 valid results are needed for a chronological test.");}
       const kickoffDay=(m:Row)=>new Date(String(m.kickoff_at)).toISOString().slice(0,10);
-      let tested=0,skipped=0,correct=0,brierSum=0,logLossSum=0,goalMaeSum=0,rhoSum=0,baseCorrect=0,baseBrier=0,baseLogLoss=0,baseGoalMae=0;
+      let tested=0,skipped=0,correct=0,brierSum=0,logLossSum=0,goalMaeSum=0,rhoSum=0,baseCorrect=0,baseBrier=0,baseLogLoss=0,baseGoalMae=0,teamBaseCorrect=0,teamBaseBrier=0,teamBaseLogLoss=0,teamBaseGoalMae=0;
       // Keep every match from the same UTC date together to prevent same-day leakage.
       let testStart=minimumTraining;
       while(testStart<finished.length && kickoffDay(finished[testStart])===kickoffDay(finished[testStart-1])) testStart++;
@@ -374,12 +374,29 @@ export default function Home() {
           let baseTotal=0,baseEh=0,baseEa=0;
           baseGrid.forEach((row,h)=>row.forEach((p,a)=>{baseTotal+=p;baseEh+=h*p;baseEa+=a*p;}));
           baseGoalMae+=(Math.abs(baseEh/baseTotal-actualH)+Math.abs(baseEa/baseTotal-actualA))/2;
+          // Stronger independent-Poisson benchmark: team home/away rates shrunk
+          // toward league scoring averages with two prior matches.
+          const teamHomeAttack=(hs.hgf+2*leagueHome)/(hs.hp+2);
+          const teamAwayDefence=(as.aga+2*leagueHome)/(as.ap+2);
+          const teamAwayAttack=(as.agf+2*leagueAway)/(as.ap+2);
+          const teamHomeDefence=(hs.hga+2*leagueAway)/(hs.hp+2);
+          const teamBaseH=teamHomeAttack*teamAwayDefence/leagueHome;
+          const teamBaseA=teamAwayAttack*teamHomeDefence/leagueAway;
+          const teamBaseGrid=scoreMatrix(teamBaseH,teamBaseA,0,false);
+          const teamBaseProb=probabilities(teamBaseGrid);
+          const teamBaseOutcomes=[teamBaseProb.home,teamBaseProb.draw,teamBaseProb.away];
+          if(teamBaseOutcomes.indexOf(Math.max(...teamBaseOutcomes))===actual)teamBaseCorrect++;
+          teamBaseBrier+=teamBaseOutcomes.reduce((sum,p,j)=>sum+(p-(j===actual?1:0))**2,0);
+          teamBaseLogLoss-=Math.log(Math.max(1e-12,teamBaseOutcomes[actual]));
+          let teamBaseTotal=0,teamBaseEh=0,teamBaseEa=0;
+          teamBaseGrid.forEach((row,h)=>row.forEach((p,a)=>{teamBaseTotal+=p;teamBaseEh+=h*p;teamBaseEa+=a*p;}));
+          teamBaseGoalMae+=(Math.abs(teamBaseEh/teamBaseTotal-actualH)+Math.abs(teamBaseEa/teamBaseTotal-actualA))/2;
           tested++;
         }
         i=batchEnd;
       }
       if(!tested)throw new Error("No test matches could be evaluated. Teams need prior home and away records, and league scoring averages must be positive.");
-      setBacktestResult({tested,skipped,trainingStart:testStart,trainingEnd:finished.length-1,accuracy:correct/tested,brier:brierSum/tested,logLoss:logLossSum/tested,goalMae:goalMaeSum/tested,rho:rhoSum/tested,baselineAccuracy:baseCorrect/tested,baselineBrier:baseBrier/tested,baselineLogLoss:baseLogLoss/tested,baselineGoalMae:baseGoalMae/tested,halfLifeDays:180,testFrom:String(finished[testStart]?.kickoff_at||""),testTo:String(finished[finished.length-1]?.kickoff_at||"")});
+      setBacktestResult({tested,skipped,trainingStart:testStart,trainingEnd:finished.length-1,accuracy:correct/tested,brier:brierSum/tested,logLoss:logLossSum/tested,goalMae:goalMaeSum/tested,rho:rhoSum/tested,baselineAccuracy:baseCorrect/tested,baselineBrier:baseBrier/tested,baselineLogLoss:baseLogLoss/tested,baselineGoalMae:baseGoalMae/tested,teamBaselineAccuracy:teamBaseCorrect/tested,teamBaselineBrier:teamBaseBrier/tested,teamBaselineLogLoss:teamBaseLogLoss/tested,teamBaselineGoalMae:teamBaseGoalMae/tested,halfLifeDays:180,testFrom:String(finished[testStart]?.kickoff_at||""),testTo:String(finished[finished.length-1]?.kickoff_at||"")});
     } catch(e) {setBacktestError(e instanceof Error?e.message:"Backtest failed.");}
     finally {setBacktestBusy(false);}
   };
@@ -438,10 +455,10 @@ export default function Home() {
         </div>
         <div className="card span12">
           <div className="cardhead"><h2>Chronological model backtest</h2><span className="pill">Out-of-sample</span></div>
-          <p className="small">Tests the team home/away Dixon–Coles calculator against later completed matches in {modelLeagueName}. Each forecast uses only matches played before that fixture. A two-match shrinkage is applied to team rates; attack, defence, home advantage and ρ are jointly fitted for each forecast using only earlier training results; future results are not used.</p>
+          <p className="small">Tests the team home/away Dixon–Coles calculator against later completed matches in {modelLeagueName}. Each forecast uses only matches played before that fixture. Attack, defence, home advantage and ρ are jointly fitted using earlier results only. The comparison includes a league-average baseline and a separate team home/away Poisson baseline with two-match shrinkage; future results are not used.</p>
           <button className="matchopen" onClick={runChronologicalBacktest} disabled={backtestBusy||!modelLeagueId}>{backtestBusy?"Running chronological test…":"Run chronological backtest"}</button>
           {backtestError&&<div className="notice error" role="alert">{backtestError}</div>}
-          {backtestResult&&<><div className="stats backtest-stats"><Stat value={backtestResult.tested.toLocaleString()} label="Test matches"/><Stat value={pct(backtestResult.accuracy)} label="1X2 accuracy"/><Stat value={backtestResult.brier.toFixed(3)} label="Mean 1X2 Brier score"/><Stat value={backtestResult.logLoss.toFixed(3)} label="Mean 1X2 log loss"/><Stat value={backtestResult.goalMae.toFixed(3)} label="Mean goals MAE"/><Stat value={backtestResult.rho.toFixed(3)} label="Mean fitted ρ"/><Stat value={backtestResult.skipped.toLocaleString()} label="Skipped matches"/></div><h3 className="result-heading">League-average Poisson baseline · same test matches</h3><div className="stats backtest-stats"><Stat value={pct(backtestResult.baselineAccuracy)} label="Baseline 1X2 accuracy"/><Stat value={backtestResult.baselineBrier.toFixed(3)} label="Baseline Brier"/><Stat value={backtestResult.baselineLogLoss.toFixed(3)} label="Baseline log loss"/><Stat value={backtestResult.baselineGoalMae.toFixed(3)} label="Baseline goals MAE"/></div><p className="small">Chronological test window: {escDate(backtestResult.testFrom)} to {escDate(backtestResult.testTo)}. Training starts with {backtestResult.trainingStart} earlier results and expands by kickoff batch. The Dixon–Coles fit uses exponential time-decay weighting (180-day half-life), jointly fitted attack/defence strengths, home advantage and constrained ρ. Baseline and model use exactly the same test fixtures. Lower Brier, log loss and goal MAE are better; higher accuracy is better.</p></>}
+          {backtestResult&&<><div className="stats backtest-stats"><Stat value={backtestResult.tested.toLocaleString()} label="Test matches"/><Stat value={pct(backtestResult.accuracy)} label="1X2 accuracy"/><Stat value={backtestResult.brier.toFixed(3)} label="Mean 1X2 Brier score"/><Stat value={backtestResult.logLoss.toFixed(3)} label="Mean 1X2 log loss"/><Stat value={backtestResult.goalMae.toFixed(3)} label="Mean goals MAE"/><Stat value={backtestResult.rho.toFixed(3)} label="Mean fitted ρ"/><Stat value={backtestResult.skipped.toLocaleString()} label="Skipped matches"/></div><h3 className="result-heading">League-average Poisson baseline · same test matches</h3><div className="stats backtest-stats"><Stat value={pct(backtestResult.baselineAccuracy)} label="League baseline 1X2 accuracy"/><Stat value={backtestResult.baselineBrier.toFixed(3)} label="League baseline Brier"/><Stat value={backtestResult.baselineLogLoss.toFixed(3)} label="League baseline log loss"/><Stat value={backtestResult.baselineGoalMae.toFixed(3)} label="League baseline goals MAE"/></div><h3 className="result-heading">Team home/away Poisson baseline · two-match shrinkage</h3><div className="stats backtest-stats"><Stat value={pct(backtestResult.teamBaselineAccuracy)} label="Team baseline 1X2 accuracy"/><Stat value={backtestResult.teamBaselineBrier.toFixed(3)} label="Team baseline Brier"/><Stat value={backtestResult.teamBaselineLogLoss.toFixed(3)} label="Team baseline log loss"/><Stat value={backtestResult.teamBaselineGoalMae.toFixed(3)} label="Team baseline goals MAE"/></div><p className="small">Chronological test window: {escDate(backtestResult.testFrom)} to {escDate(backtestResult.testTo)}. Training starts with {backtestResult.trainingStart} earlier results and expands by kickoff batch. The Dixon–Coles fit uses exponential time-decay weighting (180-day half-life), jointly fitted attack/defence strengths, home advantage and constrained ρ. Baseline and model use exactly the same test fixtures. Lower Brier, log loss and goal MAE are better; higher accuracy is better.</p></>}
           <p className="small muted">This is a validation report, not a guarantee of future performance. If the season has too few completed fixtures, the test will report insufficient data rather than invent a score.</p>
         </div>
         <div className="card span12"><h2>Model notes</h2><p className="muted">The league home/away scoring averages form the baseline. Team attack and defence use the matching home/away splits. Dixon–Coles adjusts low scores (0–0, 0–1, 1–0, 1–1) with ρ. Results are educational estimates, not guarantees; ρ needs historical calibration and validation.</p></div>
