@@ -1,3 +1,4 @@
+// Read-only diagnostics: never writes to Appwrite.
 const ENDPOINT="https://sgp.cloud.appwrite.io/v1";
 const PROJECT="6b320dfa00059300888a";
 const DB="6b320eaf0007e1c5e91a";
