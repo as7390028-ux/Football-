@@ -151,8 +151,6 @@ export default function Home() {
     } finally { setMatchStatsBusy(false); }
   };
 
-  const model = calculated && Number(homeLambda)>0 && Number(awayLambda)>0 ? probabilities(scoreMatrix(Number(homeLambda),Number(awayLambda))) : null;
-  const dcModel = calculated && Number(homeLambda)>0 && Number(awayLambda)>0 ? probabilities(scoreMatrix(Number(homeLambda),Number(awayLambda),Number(rho),true)) : null;
 
   const tabs: {id:Tab;label:string}[]=[{id:"overview",label:"Overview"},{id:"leagues",label:"Leagues"},{id:"teams",label:"Teams"},{id:"fixtures",label:"Fixtures & results"},{id:"models",label:"Model lab"}];
   return <main className="app">
