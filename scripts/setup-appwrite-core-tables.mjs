@@ -34,6 +34,7 @@ const tables = {
       ["provider_id", "varchar", 64, true],
       ["name", "varchar", 120, true],
       ["short_name", "varchar", 40, false],
+      ["image_url", "varchar", 512, false],
       ["competition_id", "varchar", 64, true],
       ["season", "varchar", 16, true],
     ],
