@@ -79,7 +79,7 @@ export default function Home() {
   const selectedName=competitions.find(c=>c.$id===selected)?.name||"Competition";
   const sortedTeamStats=useMemo(()=>[...teamStats].sort((a,b)=>String(teamNames[a.team_id]||a.team_id).localeCompare(String(teamNames[b.team_id]||b.team_id))),[teamStats,teamNames]);
   useEffect(()=>{const ids=sortedTeamStats.map(x=>String(x.team_id)).filter(Boolean);if(ids.length){setHomeTeamId(p=>ids.includes(p)?p:ids[0]);setAwayTeamId(p=>ids.includes(p)?p:(ids[1]||ids[0]));}},[sortedTeamStats]);
-  const leagueAverages=useMemo(()=>{const s=(k:string)=>teamStats.reduce((v,x)=>v+n(x[k]),0);const hp=s("home_played"),ap=s("away_played"),hg=s("home_goals_for"),ag=s("away_goals_for"),hxg=s("home_xg"),axg=s("away_xg");return {homePlayed:hp,home:hp?hg/hp:0,away:ap?ag/ap:0,overall:(hp+ap)?(hg+ag)/(hp+ap):0,homeXg:hp?hxg/hp:0,awayXg:ap?axg/ap:0};},[teamStats]);
+  const leagueAverages=useMemo(()=>{const s=(k:string)=>teamStats.reduce((v,x)=>v+n(x[k]),0);const hp=s("home_played"),ap=s("away_played"),hg=s("home_goals_for"),ag=s("away_goals_for"),hxg=s("home_xg"),axg=s("away_xg");return {homePlayed:hp,home:hp?hg/hp:0,away:ap?ag/ap:0,overall:hp?(hg+ag)/hp:0,homeXg:hp?hxg/hp:0,awayXg:ap?axg/ap:0};},[teamStats]);
   const homeTeam=teamStats.find(x=>String(x.team_id)===homeTeamId),awayTeam=teamStats.find(x=>String(x.team_id)===awayTeamId);
   const rate=(r:Row|undefined,f:string,p:string)=>!r||!n(r[p])||r[f]===null||r[f]===undefined||r[f]===""?null:n(r[f])/n(r[p]);
   const ha=rate(homeTeam,inputMode==="xg"?"home_xg":"home_goals_for","home_played"),hd=rate(homeTeam,inputMode==="xg"?"home_xga":"home_goals_against","home_played");
