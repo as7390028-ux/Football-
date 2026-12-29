@@ -317,14 +317,15 @@ export default function Home() {
       }).sort((a,b)=>new Date(String(a.kickoff_at)).getTime()-new Date(String(b.kickoff_at)).getTime());
       const minimumTraining=30;
       if(finished.length<=minimumTraining){throw new Error("Not enough completed matches. At least 31 valid results are needed for a chronological test.");}
+      const kickoffDay=(m:Row)=>new Date(String(m.kickoff_at)).toISOString().slice(0,10);
       let tested=0,skipped=0,correct=0,brierSum=0,logLossSum=0,goalMaeSum=0,rhoSum=0,baseCorrect=0,baseBrier=0,baseLogLoss=0,baseGoalMae=0;
-      // Never train on a fixture sharing the test kickoff timestamp.
+      // Keep every match from the same UTC date together to prevent same-day leakage.
       let testStart=minimumTraining;
-      while(testStart<finished.length && new Date(String(finished[testStart].kickoff_at)).getTime()===new Date(String(finished[testStart-1].kickoff_at)).getTime()) testStart++;
+      while(testStart<finished.length && kickoffDay(finished[testStart])===kickoffDay(finished[testStart-1])) testStart++;
       for(let i=testStart;i<finished.length;){
-        const kickoff=new Date(String(finished[i].kickoff_at)).getTime();
+        const day=kickoffDay(finished[i]);
         let batchEnd=i+1;
-        while(batchEnd<finished.length && new Date(String(finished[batchEnd].kickoff_at)).getTime()===kickoff) batchEnd++;
+        while(batchEnd<finished.length && kickoffDay(finished[batchEnd])===day) batchEnd++;
         const train=finished.slice(0,i),batch=finished.slice(i,batchEnd);
         const stats:Record<string,{hp:number;ap:number;hgf:number;hga:number;agf:number;aga:number}>={};
         let homeGoals=0,awayGoals=0;
