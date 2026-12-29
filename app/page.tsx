@@ -221,7 +221,7 @@ export default function Home() {
   const fittedCalculator=useMemo(()=>{
     if(calculatorMode!=="teams"||inputMode!=="goals")return null;
     const now=Date.now();
-    const prior=calculatorMatches.filter(m=>{const state=String(m.status||"").toLowerCase();const done=["finished","complete","completed"].some(x=>state.includes(x));const time=Date.parse(String(m.kickoff_at||""));return done&&Number.isFinite(time)&&time<now&&Number.isInteger(Number(m.home_score))&&Number.isInteger(Number(m.away_score))&&Number(m.home_score)>=0&&Number(m.away_score)>=0;});
+    const prior=calculatorMatches.filter(m=>{const state=String(m.status||"").toLowerCase();const done=["finished","complete","completed"].some(x=>state.includes(x));const time=Date.parse(String(m.kickoff_at||""));return done&&Number.isFinite(time)&&time<now&&m.home_score!==null&&m.home_score!==undefined&&String(m.home_score).trim()!==""&&m.away_score!==null&&m.away_score!==undefined&&String(m.away_score).trim()!==""&&Number.isInteger(Number(m.home_score))&&Number.isInteger(Number(m.away_score))&&Number(m.home_score)>=0&&Number(m.away_score)>=0;});
     if(prior.length<30)return null;
     const homeGoals=prior.reduce((v,m)=>v+Number(m.home_score),0),awayGoals=prior.reduce((v,m)=>v+Number(m.away_score),0);
     const lh=homeGoals/prior.length,la=awayGoals/prior.length;if(!(lh>0&&la>0))return null;
@@ -323,7 +323,7 @@ export default function Home() {
         const s=String(m.status||"").toLowerCase();
         const done=["finished","complete","completed"].some(x=>s.includes(x));
         const date=new Date(String(m.kickoff_at||"")).getTime();
-        return done&&Number.isFinite(date)&&m.home_team_id&&m.away_team_id&&m.home_team_id!==m.away_team_id&&m.home_score!==null&&m.home_score!==undefined&&m.away_score!==null&&m.away_score!==undefined&&Number.isInteger(Number(m.home_score))&&Number.isInteger(Number(m.away_score))&&Number(m.home_score)>=0&&Number(m.away_score)>=0;
+        return done&&Number.isFinite(date)&&m.home_team_id&&m.away_team_id&&m.home_team_id!==m.away_team_id&&m.home_score!==null&&m.home_score!==undefined&&String(m.home_score).trim()!==""&&m.away_score!==null&&m.away_score!==undefined&&String(m.away_score).trim()!==""&&Number.isInteger(Number(m.home_score))&&Number.isInteger(Number(m.away_score))&&Number(m.home_score)>=0&&Number(m.away_score)>=0;
       }).sort((a,b)=>new Date(String(a.kickoff_at)).getTime()-new Date(String(b.kickoff_at)).getTime());
       const minimumTraining=30;
       if(finished.length<=minimumTraining){throw new Error("Not enough completed matches. At least 31 valid results are needed for a chronological test.");}
