@@ -33,12 +33,16 @@ async function fetchRows(table: string, queries: string[] = [], all = false): Pr
 }
 
 function poisson(k: number, lambda: number) { let p = Math.exp(-lambda); for (let i=1;i<=k;i++) p *= lambda/i; return p; }
+function poissonCutoff(lambda:number) {
+  if(lambda>20)return Math.ceil(lambda+10*Math.sqrt(lambda)+10);
+  let p=Math.exp(-lambda),cdf=p,k=0;
+  while(cdf<1-1e-10&&k<80){k++;p*=lambda/k;cdf+=p;}
+  return k;
+}
 function scoreMatrix(home: number, away: number, rho = 0, dc = false) {
   const grid: number[][] = [];
-  // Expand the score support with the expected scoring rate so tail probability
-  // is negligible for ordinary football lambdas instead of truncating at 8.
-  const peak = Math.max(home, away);
-  const maxGoals = Math.min(20, Math.max(10, Math.ceil(peak + 8 * Math.sqrt(peak) + 2)));
+  // Expand support until each Poisson marginal has negligible omitted tail mass.
+  const maxGoals = Math.max(10,Math.min(120,Math.max(poissonCutoff(home),poissonCutoff(away))));
   for (let h=0;h<=maxGoals;h++) { grid[h]=[]; for(let a=0;a<=maxGoals;a++) {
     let p=poisson(h,home)*poisson(a,away);
     if(dc) { let tau=1; if(h===0&&a===0) tau=1-home*away*rho; else if(h===0&&a===1) tau=1+home*rho; else if(h===1&&a===0) tau=1+away*rho; else if(h===1&&a===1) tau=1-rho; p*=Math.max(0,tau); }
