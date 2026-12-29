@@ -35,9 +35,12 @@ async function fetchRows(table: string, queries: string[] = [], all = false): Pr
 function poisson(k: number, lambda: number) { let p = Math.exp(-lambda); for (let i=1;i<=k;i++) p *= lambda/i; return p; }
 function scoreMatrix(home: number, away: number, rho = 0, dc = false) {
   const grid: number[][] = [];
-  for (let h=0;h<=8;h++) { grid[h]=[]; for(let a=0;a<=8;a++) {
+  const largest = Math.max(home, away, 0);
+  const maxGoals = Math.min(60, Math.max(12, Math.ceil(largest + 10 * Math.sqrt(largest + 1) + 10)));
+  for (let h=0;h<=maxGoals;h++) { grid[h]=[]; for(let a=0;a<=maxGoals;a++) {
     let p=poisson(h,home)*poisson(a,away);
     if(dc) { let tau=1; if(h===0&&a===0) tau=1-home*away*rho; else if(h===0&&a===1) tau=1+home*rho; else if(h===1&&a===0) tau=1+away*rho; else if(h===1&&a===1) tau=1-rho; p*=Math.max(0,tau); }
+    if (!Number.isFinite(p) || p < 0) throw new Error("The selected Dixon–Coles correction produces an invalid score probability. Adjust ρ or the expected goals.");
     grid[h][a]=p;
   }} return grid;
 }
@@ -67,6 +70,8 @@ export default function Home() {
   const [matchStats,setMatchStats]=useState<Row[]>([]);
   const [matchStatsBusy,setMatchStatsBusy]=useState(false);
   const [matchStatsError,setMatchStatsError]=useState("");
+  const competitionRequestRef=useRef(0);
+  const matchRequestRef=useRef(0);
   const [status,setStatus]=useState("Connecting to Appwrite…");
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
@@ -135,7 +140,11 @@ export default function Home() {
   const modelLambdaHome=calculatorMode==="manual"?(manualValid?manualValues[0]*manualValues[1]/manualValues[4]:0):lambdaHome;
   const modelLambdaAway=calculatorMode==="manual"?(manualValid?manualValues[2]*manualValues[3]/manualValues[5]:0):lambdaAway;
   const validModel=calculatorMode==="manual"?manualValid:(lambdaHome>0&&lambdaAway>0&&homeTeamId!==awayTeamId);
-  const dcModel=validModel?probabilities(scoreMatrix(modelLambdaHome,modelLambdaAway,Math.max(-0.2,Math.min(0.2,n(rho))),true)):null;
+  const rhoValue=Number(rho);
+  const rhoValid=Number.isFinite(rhoValue)&&rhoValue>=-0.2&&rhoValue<=0.2;
+  const dcFactors=[1-modelLambdaHome*modelLambdaAway*rhoValue,1+modelLambdaHome*rhoValue,1+modelLambdaAway*rhoValue,1-rhoValue];
+  const dcValid=dcFactors.every(v=>Number.isFinite(v)&&v>0);
+  const dcModel=validModel&&rhoValid&&dcValid?probabilities(scoreMatrix(modelLambdaHome,modelLambdaAway,rhoValue,true)):null;
 
   const filteredMatches=useMemo(()=>{
     const term=matchSearch.trim().toLowerCase();
@@ -155,6 +164,7 @@ export default function Home() {
 
   const loadCompetition=useCallback(async (competitionId: string) => {
     if(!competitionId) return;
+    const requestId=++competitionRequestRef.current;
     setBusy(true); setError("");
     try {
       const [s,t,ts,m] = await Promise.all([
@@ -163,11 +173,12 @@ export default function Home() {
         fetchRows("team_season_stats",[query("equal","competition_id",[competitionId]),query("equal","season",[SEASON])],true),
         fetchRows("matches",[query("equal","season",[SEASON]),query("equal","competition_id",[competitionId])],true)
       ]);
+      if(requestId!==competitionRequestRef.current)return;
       setStandings(s.rows.sort((a,b)=>n(b.points)-n(a.points)||n(b.goal_difference)-n(a.goal_difference)||n(b.goals_for)-n(a.goals_for)));
       setTeams(t.rows); setTeamStats(ts.rows);
       setMatches(m.rows.sort((a,b)=>new Date(String(b.kickoff_at||0)).getTime()-new Date(String(a.kickoff_at||0)).getTime()));
-    } catch(e) { setError(e instanceof Error?e.message:"Could not load competition data."); }
-    finally { setBusy(false); }
+    } catch(e) { if(requestId===competitionRequestRef.current)setError(e instanceof Error?e.message:"Could not load competition data."); }
+    finally { if(requestId===competitionRequestRef.current)setBusy(false); }
   },[]);
 
   useEffect(()=>{
@@ -189,18 +200,20 @@ export default function Home() {
     })();
   },[]);
 
-  useEffect(()=>{ if(selected) loadCompetition(selected); },[selected,loadCompetition]);
+  useEffect(()=>{ if(selected){setSelectedMatch(null);loadCompetition(selected);} },[selected,loadCompetition]);
   useEffect(()=>{ if(selectedMatch) matchDetailRef.current?.scrollIntoView({behavior:"smooth",block:"start"}); },[selectedMatch]);
 
   const openMatch = async (match: Row) => {
+    const requestId=++matchRequestRef.current;
     setSelectedMatch(match); setMatchStats([]); setMatchStatsError(""); setMatchStatsBusy(true);
     try {
       const result = await fetchRows("team_match_stats", [query("equal","match_id",[match.provider_id])]);
+      if(requestId!==matchRequestRef.current)return;
       setMatchStats(result.rows);
       if (!result.rows.length) setMatchStatsError("No match statistics have been imported for this match yet.");
     } catch (e) {
-      setMatchStatsError(e instanceof Error ? e.message : "Could not load match statistics.");
-    } finally { setMatchStatsBusy(false); }
+      if(requestId===matchRequestRef.current)setMatchStatsError(e instanceof Error ? e.message : "Could not load match statistics.");
+    } finally { if(requestId===matchRequestRef.current)setMatchStatsBusy(false); }
   };
 
 
@@ -236,7 +249,7 @@ export default function Home() {
         <div className="tablewrap"><table><thead><tr><th>Date</th><th>Home</th><th className="num">Score</th><th>Away</th><th>Status</th></tr></thead><tbody>{filteredMatches.map(m=><tr key={m.$id}><td>{escDate(m.kickoff_at)}</td><td><TeamLabel name={teamNames[m.home_team_id]||m.home_team_id} logo={teamById[m.home_team_id]?.image_url}/></td><td className="num">{fmt(m.home_score)} – {fmt(m.away_score)}</td><td><TeamLabel name={teamNames[m.away_team_id]||m.away_team_id} logo={teamById[m.away_team_id]?.image_url}/></td><td><button className="matchopen" onClick={()=>openMatch(m)}>Details ↗</button></td></tr>)}{!filteredMatches.length&&<tr><td colSpan={5} className="muted">No matches match these filters.</td></tr>}        
         </tbody></table></div>
         {selectedMatch&&<div className="matchdetail" ref={matchDetailRef}>
-          <div className="cardhead"><h2>Match details</h2><button className="matchopen" onClick={()=>setSelectedMatch(null)}>Close ×</button></div>
+          <div className="cardhead"><h2>Match details</h2><button className="matchopen" onClick={()=>{matchRequestRef.current++;setSelectedMatch(null);setMatchStatsBusy(false);}}>Close ×</button></div>
           <div className="matchscore"><span><TeamLabel name={teamNames[selectedMatch.home_team_id]||selectedMatch.home_team_id} logo={teamById[selectedMatch.home_team_id]?.image_url}/></span><b>{fmt(selectedMatch.home_score)} – {fmt(selectedMatch.away_score)}</b><span><TeamLabel name={teamNames[selectedMatch.away_team_id]||selectedMatch.away_team_id} logo={teamById[selectedMatch.away_team_id]?.image_url}/></span></div>
           <p className="small">{escDate(selectedMatch.kickoff_at)} · {fmt(selectedMatch.status)}</p>
           {matchStatsBusy?<p className="muted">Loading match statistics…</p>:matchStatsError?<div className="notice">{matchStatsError}</div>:<div className="tablewrap"><table><thead><tr><th>Team</th><th className="num">xG · PitchAPI</th><th className="num">xGA · PitchAPI</th><th className="num">Shots</th><th className="num">On target</th><th className="num">Possession</th></tr></thead><tbody>{matchStats.map(s=><tr key={s.$id}><td className="team"><TeamLabel name={teamNames[s.team_id]||s.team_id} logo={teamById[s.team_id]?.image_url}/></td><td className="num">{fmt(s.xg)}</td><td className="num">{fmt(s.xga)}</td><td className="num">{fmt(s.shots)}</td><td className="num">{fmt(s.shots_on_target)}</td><td className="num">{s.possession===null||s.possession===undefined?"—":fmt(s.possession)+"%"}</td></tr>)}</tbody></table></div>}
@@ -247,7 +260,7 @@ export default function Home() {
         <div className="card span12"><h2>League goal averages · {selectedName}</h2><div className="stats"><Stat value={leagueAverages.overall.toFixed(2)} label="Overall goals / match"/><Stat value={leagueAverages.home.toFixed(2)} label="Home goals / match"/><Stat value={leagueAverages.away.toFixed(2)} label="Away goals / match"/><Stat value={leagueAverages.homePlayed.toFixed(0)} label="Matches represented"/></div><p className="small">2026/27 averages from stored team-season totals.</p></div>
         <div className="card span12"><h2>Team home / away scoring and conceding</h2><div className="tablewrap"><table><thead><tr>{["Team","Home scored","Home conceded","Away scored","Away conceded","Home xG","Home xGA","Away xG","Away xGA"].map((v,i)=><th className={i?"num":""} key={v}>{v}</th>)}</tr></thead><tbody>{sortedTeamStats.map(t=><tr key={t.$id}><td className="team">{teamNames[t.team_id]||t.team_id}</td>{[[t.home_goals_for,t.home_played],[t.home_goals_against,t.home_played],[t.away_goals_for,t.away_played],[t.away_goals_against,t.away_played],[t.home_xg,t.home_played],[t.home_xga,t.home_played],[t.away_xg,t.away_played],[t.away_xga,t.away_played]].map(([v,p],i)=><td className="num" key={i}>{v===null||v===undefined||v===""||!n(p)?"—":(n(v)/n(p)).toFixed(2)}</td>)}</tr>)}</tbody></table></div></div>
         <div className="card span12"><h2>Advanced Dixon–Coles calculator</h2><p className="small">Use team data or enter your own averages manually. Both modes calculate expected goals and the Dixon–Coles score distribution.</p><div className="model-controls"><label>Calculator mode<select value={calculatorMode} onChange={e=>setCalculatorMode(e.target.value)}><option value="teams">Team-based</option><option value="manual">Manual inputs</option></select></label>{calculatorMode==="teams"?<><label>Home team<select value={homeTeamId} onChange={e=>setHomeTeamId(e.target.value)}>{sortedTeamStats.map(t=><option key={t.team_id} value={t.team_id}>{teamNames[t.team_id]||t.team_id}</option>)}</select></label><label>Away team<select value={awayTeamId} onChange={e=>setAwayTeamId(e.target.value)}>{sortedTeamStats.map(t=><option key={t.team_id} value={t.team_id}>{teamNames[t.team_id]||t.team_id}</option>)}</select></label><label>Input data<select value={inputMode} onChange={e=>setInputMode(e.target.value)}><option value="goals">Goals scored / conceded</option><option value="xg">xG / xGA</option></select></label></>:<><label>Home attack · goals or xG / match<input type="number" min="0.01" step="0.01" value={manualHomeAttack} onChange={e=>setManualHomeAttack(e.target.value)}/></label><label>Away defence · goals or xGA conceded / match<input type="number" min="0.01" step="0.01" value={manualAwayDefence} onChange={e=>setManualAwayDefence(e.target.value)}/></label><label>Away attack · goals or xG / match<input type="number" min="0.01" step="0.01" value={manualAwayAttack} onChange={e=>setManualAwayAttack(e.target.value)}/></label><label>Home defence · goals or xGA conceded / match<input type="number" min="0.01" step="0.01" value={manualHomeDefence} onChange={e=>setManualHomeDefence(e.target.value)}/></label><label>League home average<input type="number" min="0.01" step="0.01" value={manualLeagueHome} onChange={e=>setManualLeagueHome(e.target.value)}/></label><label>League away average<input type="number" min="0.01" step="0.01" value={manualLeagueAway} onChange={e=>setManualLeagueAway(e.target.value)}/></label></>}<label>Low-score correction ρ<input type="number" min="-0.2" max="0.2" step="0.01" value={rho} onChange={e=>setRho(e.target.value)}/></label></div>
-        {calculatorMode==="teams"&&homeTeamId===awayTeamId?<div className="notice">Select two different teams.</div>:!validModel?<div className="notice">Enter valid positive numbers in every manual field, or check that team data is available.</div>:<>
+        {calculatorMode==="teams"&&homeTeamId===awayTeamId?<div className="notice">Select two different teams.</div>:!validModel?<div className="notice">Enter valid positive numbers in every manual field, or check that team data is available.</div>:!rhoValid?<div className="notice">Keep ρ between −0.20 and +0.20.</div>:!dcValid?<div className="notice">These expected goals and ρ create an invalid low-score correction. Adjust ρ or the inputs.</div>:<>
         <div className="lambda-grid"><div className="lambda"><span>Home expected goals λ</span><b>{modelLambdaHome.toFixed(3)}</b><small>Home attack × away defence ÷ league home average</small></div><div className="lambda"><span>Away expected goals λ</span><b>{modelLambdaAway.toFixed(3)}</b><small>Away attack × home defence ÷ league away average</small></div></div>
         <h3 className="result-heading">1X2</h3><div className="stats"><Stat value={pct(dcModel!.home)} label="Home win"/><Stat value={pct(dcModel!.draw)} label="Draw"/><Stat value={pct(dcModel!.away)} label="Away win"/></div>
         <h3 className="result-heading">Total match goals</h3><div className="prob-grid"><Probability label="Over 1.5" value={dcModel!.over15}/><Probability label="Under 1.5" value={dcModel!.under15}/><Probability label="Over 2.5" value={dcModel!.over25}/><Probability label="Under 2.5" value={dcModel!.under25}/><Probability label="Over 3.5" value={dcModel!.over35}/><Probability label="Under 3.5" value={dcModel!.under35}/></div>
