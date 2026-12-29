@@ -111,7 +111,7 @@ export default function Home() {
     });
     if(tableView==="top4") rows=rows.slice(0,4);
     else if(tableView==="top6") rows=rows.slice(0,6);
-    else if(tableView==="topHalf") rows=rows.slice(0,Math.ceil(standings.length/2));
+    else if(tableView==="topHalf") rows=rows.slice(0,Math.ceil(rows.length/2));
     else if(tableView==="bottom5") rows=rows.slice(-5);
     rows=[...rows];
     rows.sort((a,b)=>{
