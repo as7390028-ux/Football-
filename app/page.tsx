@@ -379,7 +379,7 @@ export default function Home() {
         i=batchEnd;
       }
       if(!tested)throw new Error("No test matches could be evaluated. Teams need prior home and away records, and league scoring averages must be positive.");
-      setBacktestResult({tested,skipped,trainingStart:minimumTraining,trainingEnd:finished.length-1,accuracy:correct/tested,brier:brierSum/tested,logLoss:logLossSum/tested,goalMae:goalMaeSum/tested,rho:rhoSum/tested,baselineAccuracy:baseCorrect/tested,baselineBrier:baseBrier/tested,baselineLogLoss:baseLogLoss/tested,baselineGoalMae:baseGoalMae/tested,halfLifeDays:180,testFrom:String(finished[testStart]?.kickoff_at||""),testTo:String(finished[finished.length-1]?.kickoff_at||"")});
+      setBacktestResult({tested,skipped,trainingStart:testStart,trainingEnd:finished.length-1,accuracy:correct/tested,brier:brierSum/tested,logLoss:logLossSum/tested,goalMae:goalMaeSum/tested,rho:rhoSum/tested,baselineAccuracy:baseCorrect/tested,baselineBrier:baseBrier/tested,baselineLogLoss:baseLogLoss/tested,baselineGoalMae:baseGoalMae/tested,halfLifeDays:180,testFrom:String(finished[testStart]?.kickoff_at||""),testTo:String(finished[finished.length-1]?.kickoff_at||"")});
     } catch(e) {setBacktestError(e instanceof Error?e.message:"Backtest failed.");}
     finally {setBacktestBusy(false);}
   };
