@@ -82,7 +82,6 @@ export default function Home() {
 
   const teamNames=useMemo(()=>Object.fromEntries(teams.map(t=>[t.$id,t.name||t.short_name||t.$id])),[teams]);
   const teamById=useMemo(()=>Object.fromEntries(teams.map(t=>[t.$id,t])),[teams]);
-  const teamById=useMemo(()=>Object.fromEntries(teams.map(t=>[t.$id,t])),[teams]);
   const selectedName=competitions.find(c=>c.$id===selected)?.name||"Competition";
   const sortedTeamStats=useMemo(()=>[...teamStats].sort((a,b)=>String(teamNames[a.team_id]||a.team_id).localeCompare(String(teamNames[b.team_id]||b.team_id))),[teamStats,teamNames]);
   const filteredStandings=useMemo(()=>{
@@ -320,7 +319,6 @@ export default function Home() {
 
 function TeamLabel({name,logo}:{name:string;logo?:string}) { const initials=String(name).trim().split(/\s+/).slice(0,2).map(part=>part[0]||"").join("").toUpperCase(); return <span className="team-identity"><span className="team-crest">{initials}{logo&&<img src={logo} alt="" loading="lazy" onError={e=>{e.currentTarget.style.display="none";}}/>}</span><span className="team-identity-name">{name}</span></span>; }
 
-function TeamLabel({name,logo}:{name:string;logo?:string}) { const initials=String(name).trim().split(/\s+/).slice(0,2).map(part=>part[0]||"").join("").toUpperCase(); return <span className="team-identity"><span className="team-crest">{initials}{logo&&<img src={logo} alt="" loading="lazy" onError={e=>{e.currentTarget.style.display="none";}}/>}</span><span className="team-identity-name">{name}</span></span>; }
 
 function Stat({value,label}:{value:unknown;label:string}) { return <div className="stat"><b>{value as any}</b><span>{label}</span></div>; }
 function Probability({label,value}:{label:string;value:number}) { return <div className="probability"><span>{label}</span><b>{pct(value)}</b></div>; }
