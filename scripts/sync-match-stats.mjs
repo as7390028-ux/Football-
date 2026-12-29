@@ -144,20 +144,34 @@ async function syncCompetition(compId,existingByKey){
    throw Error(m.provider_id+": "+e.message);
   }
  }
- const seasons=await list("team_season_stats",[q("competition_id",compId),q("season",SEASON)]);
- const byTeam=new Map(seasons.map(r=>[r.team_id,r]));
- const teams=new Set([...agg.values()].map(a=>a.team));
- for(const team of teams){
-  if(DAYS>0)continue; // Recent refreshes must not replace full-season aggregates with partial-period totals.
-  const old=byTeam.get(team);if(!old)continue;
-  const h=agg.get(team+"|home"),a=agg.get(team+"|away");
-  await aw(tp("team_season_stats")+"/rows/"+encodeURIComponent(old.$id),{method:"PUT",body:JSON.stringify({data:{
-   home_played:old.home_played,home_goals_for:old.home_goals_for,home_goals_against:old.home_goals_against,
-   away_played:old.away_played,away_goals_for:old.away_goals_for,away_goals_against:old.away_goals_against,
-   home_xg:h?.nxg?Number(h.xg.toFixed(3)):null,away_xg:a?.nxg?Number(a.xg.toFixed(3)):null,
-   home_xga:h?.nxga?Number(h.xga.toFixed(3)):null,away_xga:a?.nxga?Number(a.xga.toFixed(3)):null,
-   updated_at:new Date().toISOString()
-  }})},"Update season xG");
+ if(DAYS===0){
+  // Rebuild season xG from the persisted match-level rows, not only this run's
+  // in-memory API responses. This keeps aggregates complete across retries,
+  // unavailable provider responses, and checkpoint skips.
+  const seasonMatchIds=new Set(matches.map(m=>String(m.provider_id)));
+  const storedRows=await list("team_match_stats");
+  const totals=new Map();
+  for(const row of storedRows){
+   if(!seasonMatchIds.has(String(row.match_id))||!row.team_id||!["home","away"].includes(row.venue))continue;
+   const key=String(row.team_id)+"|"+row.venue;
+   const total=totals.get(key)||{xg:0,xga:0,nxg:0,nxga:0};
+   if(row.xg!==null&&row.xg!==undefined&&row.xg!==""){total.xg+=Number(row.xg);total.nxg++;}
+   if(row.xga!==null&&row.xga!==undefined&&row.xga!==""){total.xga+=Number(row.xga);total.nxga++;}
+   totals.set(key,total);
+  }
+  const seasons=await list("team_season_stats",[q("competition_id",compId),q("season",SEASON)]);
+  const teamIds=new Set([...matches.map(m=>String(m.home_team_id||"")),...matches.map(m=>String(m.away_team_id||""))].filter(Boolean));
+  const byTeam=new Map(seasons.map(r=>[String(r.team_id),r]));
+  for(const team of teamIds){
+   const saved=byTeam.get(team);if(!saved)continue;
+   const h=totals.get(team+"|home"),a=totals.get(team+"|away");
+   await aw(tp("team_season_stats")+"/rows/"+encodeURIComponent(saved.$id),{method:"PUT",body:JSON.stringify({data:{
+    home_xg:h?.nxg?Number(h.xg.toFixed(3)):null,away_xg:a?.nxg?Number(a.xg.toFixed(3)):null,
+    home_xga:h?.nxga?Number(h.xga.toFixed(3)):null,away_xga:a?.nxga?Number(a.xga.toFixed(3)):null,
+    updated_at:new Date().toISOString()
+   }})},"Rebuild season xG from match rows");
+  }
+  console.log(compId+": rebuilt team-season xG from "+storedRows.filter(r=>seasonMatchIds.has(String(r.match_id))).length+" stored match-stat rows.");
  }
  console.log(compId+" stats: "+JSON.stringify(tot));return tot;
 }
