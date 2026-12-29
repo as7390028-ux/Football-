@@ -32,6 +32,7 @@ async function fetchRows(table: string, queries: string[] = [], all = false): Pr
   return { rows: collected, total };
 }
 
+function safeRho(home:number,away:number,rho:number) { const lower=Math.max(-0.2,-0.95/Math.max(home,away)); const upper=Math.min(0.2,0.95/Math.max(1,home*away)); return Math.max(lower,Math.min(upper,Number.isFinite(rho)?rho:0)); }
 function poisson(k: number, lambda: number) { let p = Math.exp(-lambda); for (let i=1;i<=k;i++) p *= lambda/i; return p; }
 function poissonCutoff(lambda:number) {
   if(lambda>20)return Math.ceil(lambda+10*Math.sqrt(lambda)+10);
@@ -120,6 +121,7 @@ function fitDixonColes(matches: Row[], leagueHome: number, leagueAway: number, h
   return {attack:Object.fromEntries(ids.map((id,i)=>[id,params[i]])),defence:Object.fromEntries(ids.map((id,i)=>[id,params[count+i]])),mu:params[2*count],homeAdv:params[2*count+1],rho:params[2*count+2],observations:observations.length,halfLifeDays};
 }
 
+const validExpectedGoals=(home:number,away:number)=>Number.isFinite(home)&&Number.isFinite(away)&&home>0&&away>0;
 const pct = (v: number) => `${(v*100).toFixed(1)}%`;
 
 export default function Home() {
@@ -228,14 +230,14 @@ export default function Home() {
     const homeGoals=prior.reduce((v,m)=>v+Number(m.home_score),0),awayGoals=prior.reduce((v,m)=>v+Number(m.away_score),0);
     const lh=homeGoals/prior.length,la=awayGoals/prior.length;if(!(lh>0&&la>0))return null;
     try{return fitDixonColes(prior,lh,la,180);}catch{return null;}
-  },[calculatorMatches,calculatorMode,inputMode]);
+  },[calculatorMatches,calculatorMode,inputMode,calculatorLeagueId]);
   const fittedHomeLambda=fittedCalculator&&fittedCalculator.attack[homeTeamId]!==undefined&&fittedCalculator.defence[awayTeamId]!==undefined?Math.exp(fittedCalculator.mu+fittedCalculator.homeAdv+fittedCalculator.attack[homeTeamId]-fittedCalculator.defence[awayTeamId]):0;
   const fittedAwayLambda=fittedCalculator&&fittedCalculator.attack[awayTeamId]!==undefined&&fittedCalculator.defence[homeTeamId]!==undefined?Math.exp(fittedCalculator.mu+fittedCalculator.attack[awayTeamId]-fittedCalculator.defence[homeTeamId]):0;
   const modelLambdaHome=calculatorMode==="manual"?(manualValid?manualValues[0]*manualValues[1]/manualValues[4]:0):(fittedHomeLambda>0?fittedHomeLambda:lambdaHome);
   const modelLambdaAway=calculatorMode==="manual"?(manualValid?manualValues[2]*manualValues[3]/manualValues[5]:0):(fittedAwayLambda>0?fittedAwayLambda:lambdaAway);
-  const calculatorRho=calculatorMode==="teams"&&fittedCalculator?fittedCalculator.rho:n(rho);
+  const calculatorRho=validExpectedGoals(modelLambdaHome,modelLambdaAway)?safeRho(modelLambdaHome,modelLambdaAway,calculatorMode==="teams"&&fittedCalculator?fittedCalculator.rho:n(rho)):n(rho);
   const validModel=calculatorMode==="manual"?manualValid:(Boolean(calculatorLeagueId)&&modelLambdaHome>0&&modelLambdaAway>0&&homeTeamId!==awayTeamId&&Boolean(homeTeam)&&Boolean(awayTeam));
-  const dcModel=validModel?probabilities(scoreMatrix(modelLambdaHome,modelLambdaAway,Math.max(-0.2,Math.min(0.2,calculatorRho)),true)):null;
+  const dcModel=validModel?probabilities(scoreMatrix(modelLambdaHome,modelLambdaAway,calculatorRho,true)):null;
 
   const filteredMatches=useMemo(()=>{
     const term=matchSearch.trim().toLowerCase();
