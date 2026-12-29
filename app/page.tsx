@@ -49,30 +49,45 @@ function probabilities(grid: number[][]) {
 }
 
 function estimateRho(matches: Row[], leagueHome: number, leagueAway: number) {
-  const objective = (rho: number) => {
-    let score = 0;
-    for (const m of matches) {
-      const h = Number(m.home_score), a = Number(m.away_score);
-      let tau = 1;
-      if (h === 0 && a === 0) tau = 1 - leagueHome * leagueAway * rho;
-      else if (h === 0 && a === 1) tau = 1 + leagueHome * rho;
-      else if (h === 1 && a === 0) tau = 1 + leagueAway * rho;
-      else if (h === 1 && a === 1) tau = 1 - rho;
-      if (tau <= 0) return -Infinity;
-      if (tau !== 1) score += Math.log(tau);
+  const stats: Record<string,{hp:number;ap:number;hgf:number;hga:number;agf:number;aga:number}> = {};
+  for (const m of matches) {
+    const h=String(m.home_team_id), a=String(m.away_team_id);
+    const hg=Number(m.home_score), ag=Number(m.away_score);
+    stats[h]??={hp:0,ap:0,hgf:0,hga:0,agf:0,aga:0};
+    stats[a]??={hp:0,ap:0,hgf:0,hga:0,agf:0,aga:0};
+    stats[h].hp++; stats[h].hgf+=hg; stats[h].hga+=ag;
+    stats[a].ap++; stats[a].agf+=ag; stats[a].aga+=hg;
+  }
+  const shrink=2;
+  const lambdas=matches.map(m=>{
+    const hs=stats[String(m.home_team_id)], as=stats[String(m.away_team_id)];
+    const ha=(hs.hgf+leagueHome*shrink)/(hs.hp+shrink);
+    const hd=(hs.hga+leagueAway*shrink)/(hs.hp+shrink);
+    const aa=(as.agf+leagueAway*shrink)/(as.ap+shrink);
+    const ad=(as.aga+leagueHome*shrink)/(as.ap+shrink);
+    return {m, home:ha*ad/leagueHome, away:aa*hd/leagueAway};
+  });
+  const objective=(rho:number)=>{
+    let score=0;
+    for(const {m,home,away} of lambdas){
+      const h=Number(m.home_score), a=Number(m.away_score);
+      let tau=1;
+      if(h===0&&a===0)tau=1-home*away*rho;
+      else if(h===0&&a===1)tau=1+home*rho;
+      else if(h===1&&a===0)tau=1+away*rho;
+      else if(h===1&&a===1)tau=1-rho;
+      if(tau<=0)return -Infinity;
+      if(tau!==1)score+=Math.log(tau);
     }
     return score;
   };
-  let lo = -0.2, hi = 0.2;
-  for (let i = 0; i < 36; i++) {
-    const left = lo + (hi - lo) / 3;
-    const right = hi - (hi - lo) / 3;
-    if (objective(left) < objective(right)) lo = left;
-    else hi = right;
+  let lo=-0.2,hi=0.2;
+  for(let i=0;i<36;i++){
+    const left=lo+(hi-lo)/3,right=hi-(hi-lo)/3;
+    if(objective(left)<objective(right))lo=left;else hi=right;
   }
-  return (lo + hi) / 2;
+  return (lo+hi)/2;
 }
-
 const pct = (v: number) => `${(v*100).toFixed(1)}%`;
 
 export default function Home() {
