@@ -57,7 +57,7 @@ function probabilities(grid: number[][]) {
 }
 
 function fitDixonColes(matches: Row[], leagueHome: number, leagueAway: number, halfLifeDays = 180) {
-  const valid=matches.filter(m=>Number.isFinite(Date.parse(String(m.kickoff_at||""))) && m.home_score!==null && m.home_score!==undefined && String(m.home_score).trim()!=="" && m.away_score!==null && m.away_score!==undefined && String(m.away_score).trim()!=="" && Number.isInteger(Number(m.home_score)) && Number.isInteger(Number(m.away_score)) && Number(m.home_score)>=0 && Number(m.away_score)>=0);
+  const valid=matches.filter(m=>m.home_team_id && m.away_team_id && String(m.home_team_id)!==String(m.away_team_id) && Number.isFinite(Date.parse(String(m.kickoff_at||""))) && m.home_score!==null && m.home_score!==undefined && String(m.home_score).trim()!=="" && m.away_score!==null && m.away_score!==undefined && String(m.away_score).trim()!=="" && Number.isInteger(Number(m.home_score)) && Number.isInteger(Number(m.away_score)) && Number(m.home_score)>=0 && Number(m.away_score)>=0);
   const ids=Array.from(new Set(valid.flatMap(m=>[String(m.home_team_id),String(m.away_team_id)])));
   const index=Object.fromEntries(ids.map((id,i)=>[id,i]));
   const count=ids.length;
@@ -81,8 +81,13 @@ function fitDixonColes(matches: Row[], leagueHome: number, leagueAway: number, h
     const g=Array(params.length).fill(0);
     for(const x of observations){
       const ih=x.h,ia=x.a;
-      const lh=Math.max(.03,Math.min(8,Math.exp(params[2*count]+params[2*count+1]+params[ih]-params[count+ia])));
-      const la=Math.max(.03,Math.min(8,Math.exp(params[2*count]+params[ia]-params[count+ih])));
+      const rawLogH=params[2*count]+params[2*count+1]+params[ih]-params[count+ia];
+      const rawLogA=params[2*count]+params[ia]-params[count+ih];
+      const minLog=Math.log(.03),maxLog=Math.log(8);
+      const activeH=rawLogH>minLog&&rawLogH<maxLog?1:0;
+      const activeA=rawLogA>minLog&&rawLogA<maxLog?1:0;
+      const lh=Math.exp(Math.max(minLog,Math.min(maxLog,rawLogH)));
+      const la=Math.exp(Math.max(minLog,Math.min(maxLog,rawLogA)));
       const r=params[2*count+2];
       let tau=1,dH=0,dA=0,dR=0;
       if(x.hg===0&&x.ag===0){tau=1-lh*la*r;dH=-lh*la*r;dA=dH;dR=-lh*la;}
@@ -90,7 +95,7 @@ function fitDixonColes(matches: Row[], leagueHome: number, leagueAway: number, h
       else if(x.hg===1&&x.ag===0){tau=1+la*r;dA=la*r;dR=la;}
       else if(x.hg===1&&x.ag===1){tau=1-r;dR=-1;}
       if(!(tau>0)) throw new Error("Dixon–Coles fit reached an invalid low-score correction; fitting stopped.");
-      const gh=(x.hg-lh+dH/tau)*x.weight,ga=(x.ag-la+dA/tau)*x.weight;
+      const gh=((x.hg-lh)*activeH+(dH/tau)*activeH)*x.weight,ga=((x.ag-la)*activeA+(dA/tau)*activeA)*x.weight;
       g[2*count]+=gh+ga;g[2*count+1]+=gh;g[ih]+=gh;g[count+ia]-=gh;
       g[ia]+=ga;g[count+ih]-=ga;g[2*count+2]+=(dR/tau)*x.weight;
     }
@@ -163,7 +168,7 @@ export default function Home() {
   const [tableMinGD,setTableMinGD]=useState("");
   const [backtestBusy,setBacktestBusy]=useState(false);
   const [backtestError,setBacktestError]=useState("");
-  const [backtestResult,setBacktestResult]=useState<null|{tested:number;skipped:number;trainingStart:number;trainingEnd:number;accuracy:number;brier:number;logLoss:number;goalMae:number;rho:number;baselineAccuracy:number;baselineBrier:number;baselineLogLoss:number;baselineGoalMae:number;teamBaselineAccuracy:number;teamBaselineBrier:number;teamBaselineLogLoss:number;teamBaselineGoalMae:number;halfLifeDays:number;testFrom:string;testTo:string;calibrationBins:{lower:number;upper:number;count:number;meanConfidence:number;observedAccuracy:number}[];calibrationEce:number;baselineCalibrationBins:{lower:number;upper:number;count:number;meanConfidence:number;observedAccuracy:number}[];baselineCalibrationEce:number;teamBaselineCalibrationBins:{lower:number;upper:number;count:number;meanConfidence:number;observedAccuracy:number}[];teamBaselineCalibrationEce:number;ou25:{dc:{overCorrect:number;overCount:number;underCorrect:number;underCount:number;correct:number};league:{overCorrect:number;overCount:number;underCorrect:number;underCount:number;correct:number};team:{overCorrect:number;overCount:number;underCorrect:number;underCount:number;correct:number}}}>(null);
+  const [backtestResult,setBacktestResult]=useState<null|{tested:number;skipped:number;trainingStart:number;trainingEnd:number;accuracy:number;brier:number;logLoss:number;goalMae:number;rho:number;rhoMin:number;rhoMax:number;rhoMeanAbs:number;baselineAccuracy:number;baselineBrier:number;baselineLogLoss:number;baselineGoalMae:number;teamBaselineAccuracy:number;teamBaselineBrier:number;teamBaselineLogLoss:number;teamBaselineGoalMae:number;halfLifeDays:number;testFrom:string;testTo:string;calibrationBins:{lower:number;upper:number;count:number;meanConfidence:number;observedAccuracy:number}[];calibrationEce:number;baselineCalibrationBins:{lower:number;upper:number;count:number;meanConfidence:number;observedAccuracy:number}[];baselineCalibrationEce:number;teamBaselineCalibrationBins:{lower:number;upper:number;count:number;meanConfidence:number;observedAccuracy:number}[];teamBaselineCalibrationEce:number;ou25:{dc:{overCorrect:number;overCount:number;underCorrect:number;underCount:number;correct:number;overBrier:number;overLogLoss:number;overProbabilitySum:number};league:{overCorrect:number;overCount:number;underCorrect:number;underCount:number;correct:number;overBrier:number;overLogLoss:number;overProbabilitySum:number};team:{overCorrect:number;overCount:number;underCorrect:number;underCount:number;correct:number;overBrier:number;overLogLoss:number;overProbabilitySum:number}}}>(null);
 
   const teamNames=useMemo(()=>Object.fromEntries(teams.map(t=>[t.$id,t.name||t.short_name||t.$id])),[teams]);
   const teamById=useMemo(()=>Object.fromEntries(teams.map(t=>[t.$id,t])),[teams]);
@@ -322,11 +327,11 @@ export default function Home() {
       const minimumTraining=30;
       if(finished.length<=minimumTraining){throw new Error("Not enough completed matches. At least 31 valid results are needed for a chronological test.");}
       const kickoffDay=(m:Row)=>new Date(String(m.kickoff_at)).toISOString().slice(0,10);
-      let tested=0,skipped=0,correct=0,brierSum=0,logLossSum=0,goalMaeSum=0,rhoSum=0,baseCorrect=0,baseBrier=0,baseLogLoss=0,baseGoalMae=0,teamBaseCorrect=0,teamBaseBrier=0,teamBaseLogLoss=0,teamBaseGoalMae=0;
+      let tested=0,skipped=0,correct=0,brierSum=0,logLossSum=0,goalMaeSum=0,rhoSum=0,rhoMin=Infinity,rhoMax=-Infinity,rhoAbsSum=0,baseCorrect=0,baseBrier=0,baseLogLoss=0,baseGoalMae=0,teamBaseCorrect=0,teamBaseBrier=0,teamBaseLogLoss=0,teamBaseGoalMae=0;
       const makeCalibration=()=>Array.from({length:10},()=>({count:0,confidence:0,correct:0}));
       const calibration=makeCalibration(),baselineCalibration=makeCalibration(),teamBaselineCalibration=makeCalibration();
-      const ou25={dc:{overCorrect:0,overCount:0,underCorrect:0,underCount:0,correct:0},league:{overCorrect:0,overCount:0,underCorrect:0,underCount:0,correct:0},team:{overCorrect:0,overCount:0,underCorrect:0,underCount:0,correct:0}};
-      const recordOver25=(key:keyof typeof ou25,grid:number[][],actualOver:boolean)=>{let total=0,over=0;grid.forEach((row,h)=>row.forEach((p,a)=>{total+=p;if(h+a>=3)over+=p;}));const pOver=over/total,predictedOver=pOver>=0.5;const m=ou25[key];if(actualOver){m.overCount++;if(predictedOver)m.overCorrect++;}else{m.underCount++;if(!predictedOver)m.underCorrect++;}if(predictedOver===actualOver)m.correct++;};
+      const ou25={dc:{overCorrect:0,overCount:0,underCorrect:0,underCount:0,correct:0,overBrier:0,overLogLoss:0,overProbabilitySum:0},league:{overCorrect:0,overCount:0,underCorrect:0,underCount:0,correct:0,overBrier:0,overLogLoss:0,overProbabilitySum:0},team:{overCorrect:0,overCount:0,underCorrect:0,underCount:0,correct:0,overBrier:0,overLogLoss:0,overProbabilitySum:0}};
+      const recordOver25=(key:keyof typeof ou25,grid:number[][],actualOver:boolean)=>{let total=0,over=0;grid.forEach((row,h)=>row.forEach((p,a)=>{total+=p;if(h+a>=3)over+=p;}));const pOver=over/total,predictedOver=pOver>=0.5;const m=ou25[key];const target=actualOver?1:0;m.overBrier+=(pOver-target)**2;m.overLogLoss-=Math.log(Math.max(1e-12,actualOver?pOver:1-pOver));m.overProbabilitySum+=pOver;if(actualOver){m.overCount++;if(predictedOver)m.overCorrect++;}else{m.underCount++;if(!predictedOver)m.underCorrect++;}if(predictedOver===actualOver)m.correct++;};
       const recordCalibration=(bins:{count:number;confidence:number;correct:number}[],outcomes:number[],actual:number)=>{const confidence=Math.max(...outcomes),index=Math.min(9,Math.floor(confidence*10)),predicted=outcomes.indexOf(confidence);bins[index].count++;bins[index].confidence+=confidence;if(predicted===actual)bins[index].correct++;};
       // Keep every match from the same UTC date together to prevent same-day leakage.
       let testStart=minimumTraining;
@@ -372,7 +377,7 @@ export default function Home() {
           let total=0,eh=0,ea=0;
           grid.forEach((row,h)=>row.forEach((p,a)=>{total+=p;eh+=h*p;ea+=a*p;}));
           goalMaeSum+=(Math.abs(eh/total-actualH)+Math.abs(ea/total-actualA))/2;
-          rhoSum+=fittedRho;
+          rhoSum+=fittedRho;rhoMin=Math.min(rhoMin,fittedRho);rhoMax=Math.max(rhoMax,fittedRho);rhoAbsSum+=Math.abs(fittedRho);
           const baseGrid=scoreMatrix(leagueHome,leagueAway,0,false);
           const baseProb=probabilities(baseGrid);
           const baseOutcomes=[baseProb.home,baseProb.draw,baseProb.away];
@@ -412,7 +417,7 @@ export default function Home() {
       const ece=(bins:ReturnType<typeof toBins>)=>bins.reduce((sum,b)=>sum+(b.count/tested)*Math.abs(b.meanConfidence-b.observedAccuracy),0);
       const calibrationBins=toBins(calibration),baselineCalibrationBins=toBins(baselineCalibration),teamBaselineCalibrationBins=toBins(teamBaselineCalibration);
       const calibrationEce=ece(calibrationBins),baselineCalibrationEce=ece(baselineCalibrationBins),teamBaselineCalibrationEce=ece(teamBaselineCalibrationBins);
-      setBacktestResult({tested,skipped,trainingStart:testStart,trainingEnd:finished.length-1,accuracy:correct/tested,brier:brierSum/tested,logLoss:logLossSum/tested,goalMae:goalMaeSum/tested,rho:rhoSum/tested,baselineAccuracy:baseCorrect/tested,baselineBrier:baseBrier/tested,baselineLogLoss:baseLogLoss/tested,baselineGoalMae:baseGoalMae/tested,teamBaselineAccuracy:teamBaseCorrect/tested,teamBaselineBrier:teamBaseBrier/tested,teamBaselineLogLoss:teamBaseLogLoss/tested,teamBaselineGoalMae:teamBaseGoalMae/tested,halfLifeDays:180,testFrom:String(finished[testStart]?.kickoff_at||""),testTo:String(finished[finished.length-1]?.kickoff_at||""),calibrationBins,calibrationEce,baselineCalibrationBins,baselineCalibrationEce,teamBaselineCalibrationBins,teamBaselineCalibrationEce,ou25});
+      setBacktestResult({tested,skipped,trainingStart:testStart,trainingEnd:finished.length-1,accuracy:correct/tested,brier:brierSum/tested,logLoss:logLossSum/tested,goalMae:goalMaeSum/tested,rho:rhoSum/tested,rhoMin,rhoMax,rhoMeanAbs:rhoAbsSum/tested,baselineAccuracy:baseCorrect/tested,baselineBrier:baseBrier/tested,baselineLogLoss:baseLogLoss/tested,baselineGoalMae:baseGoalMae/tested,teamBaselineAccuracy:teamBaseCorrect/tested,teamBaselineBrier:teamBaseBrier/tested,teamBaselineLogLoss:teamBaseLogLoss/tested,teamBaselineGoalMae:teamBaseGoalMae/tested,halfLifeDays:180,testFrom:String(finished[testStart]?.kickoff_at||""),testTo:String(finished[finished.length-1]?.kickoff_at||""),calibrationBins,calibrationEce,baselineCalibrationBins,baselineCalibrationEce,teamBaselineCalibrationBins,teamBaselineCalibrationEce,ou25});
     } catch(e) {setBacktestError(e instanceof Error?e.message:"Backtest failed.");}
     finally {setBacktestBusy(false);}
   };
