@@ -164,6 +164,7 @@ export default function Home() {
   const [teamDirectorySearch,setTeamDirectorySearch]=useState("");
   const [directoryTeamId,setDirectoryTeamId]=useState("");
   const [matches,setMatches]=useState<Row[]>([]);
+  const [calculatorMatches,setCalculatorMatches]=useState<Row[]>([]);
   const [selectedMatch,setSelectedMatch]=useState<Row|null>(null);
   const matchDetailRef=useRef<HTMLDivElement|null>(null);
   const [matchStats,setMatchStats]=useState<Row[]>([]);
@@ -250,12 +251,12 @@ export default function Home() {
   const fittedCalculator=useMemo(()=>{
     if(calculatorMode!=="teams"||inputMode!=="goals")return null;
     const now=Date.now();
-    const prior=matches.filter(m=>{const state=String(m.status||"").toLowerCase();const done=["finished","complete","completed"].some(x=>state.includes(x));const time=Date.parse(String(m.kickoff_at||""));return done&&Number.isFinite(time)&&time<now&&Number.isInteger(Number(m.home_score))&&Number.isInteger(Number(m.away_score))&&Number(m.home_score)>=0&&Number(m.away_score)>=0;});
+    const prior=calculatorMatches.filter(m=>{const state=String(m.status||"").toLowerCase();const done=["finished","complete","completed"].some(x=>state.includes(x));const time=Date.parse(String(m.kickoff_at||""));return done&&Number.isFinite(time)&&time<now&&Number.isInteger(Number(m.home_score))&&Number.isInteger(Number(m.away_score))&&Number(m.home_score)>=0&&Number(m.away_score)>=0;});
     if(prior.length<30)return null;
     const homeGoals=prior.reduce((v,m)=>v+Number(m.home_score),0),awayGoals=prior.reduce((v,m)=>v+Number(m.away_score),0);
     const lh=homeGoals/prior.length,la=awayGoals/prior.length;if(!(lh>0&&la>0))return null;
     try{return fitDixonColes(prior,lh,la,180);}catch{return null;}
-  },[matches,calculatorMode,inputMode]);
+  },[calculatorMatches,calculatorMode,inputMode]);
   const fittedHomeLambda=fittedCalculator&&fittedCalculator.attack[homeTeamId]!==undefined&&fittedCalculator.defence[awayTeamId]!==undefined?Math.exp(fittedCalculator.mu+fittedCalculator.homeAdv+fittedCalculator.attack[homeTeamId]-fittedCalculator.defence[awayTeamId]):0;
   const fittedAwayLambda=fittedCalculator&&fittedCalculator.attack[awayTeamId]!==undefined&&fittedCalculator.defence[homeTeamId]!==undefined?Math.exp(fittedCalculator.mu+fittedCalculator.attack[awayTeamId]-fittedCalculator.defence[homeTeamId]):0;
   const modelLambdaHome=calculatorMode==="manual"?(manualValid?manualValues[0]*manualValues[1]/manualValues[4]:0):(fittedHomeLambda>0?fittedHomeLambda:lambdaHome);
@@ -319,6 +320,14 @@ export default function Home() {
   },[]);
 
   useEffect(()=>{ if(selected){setSelectedMatch(null);loadCompetition(selected);} },[selected,loadCompetition]);
+  useEffect(()=>{
+    let active=true;
+    if(!calculatorLeagueId){setCalculatorMatches([]);return;}
+    fetchRows("matches",[query("equal","season",[SEASON]),query("equal","competition_id",[calculatorLeagueId])],true)
+      .then(result=>{if(active)setCalculatorMatches(result.rows);})
+      .catch(()=>{if(active)setCalculatorMatches([]);});
+    return ()=>{active=false;};
+  },[calculatorLeagueId]);
   useEffect(()=>{ if(selectedMatch) matchDetailRef.current?.scrollIntoView({behavior:"smooth",block:"start"}); },[selectedMatch]);
 
   const openMatch = async (match: Row) => {
