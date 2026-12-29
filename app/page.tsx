@@ -113,7 +113,8 @@ function fitDixonColes(matches: Row[], leagueHome: number, leagueAway: number, h
     }
     const safeMagnitude=Math.max(maxLambdaH*maxLambdaA,maxLambdaH,maxLambdaA,1);
     const rhoLower=-Math.min(.2,.95/safeMagnitude);
-    params[2*count+2]=Math.max(rhoLower,Math.min(.2,params[2*count+2]));
+    const rhoUpper=Math.min(.2,.95/Math.max(1,maxLambdaH*maxLambdaA));
+    params[2*count+2]=Math.max(rhoLower,Math.min(rhoUpper,params[2*count+2]));
     const g=Array(params.length).fill(0);
     for(const x of observations){
       const ih=x.h,ia=x.a;
@@ -139,7 +140,7 @@ function fitDixonColes(matches: Row[], leagueHome: number, leagueAway: number, h
       const m=first[j]/(1-Math.pow(beta1,step)),v=second[j]/(1-Math.pow(beta2,step));
       params[j]+=lr*m/(Math.sqrt(v)+eps);
     }
-    params[2*count+2]=Math.max(rhoLower,Math.min(.2,params[2*count+2]));
+    params[2*count+2]=Math.max(rhoLower,Math.min(rhoUpper,params[2*count+2]));
     let meanA=0,meanD=0;
     for(let j=0;j<count;j++){meanA+=params[j];meanD+=params[count+j];}
     meanA/=count;meanD/=count;
