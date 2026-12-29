@@ -52,47 +52,6 @@ function probabilities(grid: number[][]) {
  return {home:q(hp),draw:q(d),away:q(ap),bttsYes:q(bt),bttsNo:q(t-bt),over15:q(o15),under15:q(t-o15),over25:q(o25),under25:q(t-o25),over35:q(o35),under35:q(t-o35),home05:q(h05),homeUnder05:q(t-h05),home15:q(h15),homeUnder15:q(t-h15),away05:q(a05),awayUnder05:q(t-a05),away15:q(a15),awayUnder15:q(t-a15)};
 }
 
-function estimateRho(matches: Row[], leagueHome: number, leagueAway: number) {
-  const stats: Record<string,{hp:number;ap:number;hgf:number;hga:number;agf:number;aga:number}> = {};
-  for (const m of matches) {
-    const h=String(m.home_team_id), a=String(m.away_team_id);
-    const hg=Number(m.home_score), ag=Number(m.away_score);
-    stats[h]??={hp:0,ap:0,hgf:0,hga:0,agf:0,aga:0};
-    stats[a]??={hp:0,ap:0,hgf:0,hga:0,agf:0,aga:0};
-    stats[h].hp++; stats[h].hgf+=hg; stats[h].hga+=ag;
-    stats[a].ap++; stats[a].agf+=ag; stats[a].aga+=hg;
-  }
-  const shrink=2;
-  const lambdas=matches.map(m=>{
-    const hs=stats[String(m.home_team_id)], as=stats[String(m.away_team_id)];
-    const ha=(hs.hgf+leagueHome*shrink)/(hs.hp+shrink);
-    const hd=(hs.hga+leagueAway*shrink)/(hs.hp+shrink);
-    const aa=(as.agf+leagueAway*shrink)/(as.ap+shrink);
-    const ad=(as.aga+leagueHome*shrink)/(as.ap+shrink);
-    return {m, home:ha*ad/leagueHome, away:aa*hd/leagueAway};
-  });
-  const objective=(rho:number)=>{
-    let score=0;
-    for(const {m,home,away} of lambdas){
-      const h=Number(m.home_score), a=Number(m.away_score);
-      let tau=1;
-      if(h===0&&a===0)tau=1-home*away*rho;
-      else if(h===0&&a===1)tau=1+home*rho;
-      else if(h===1&&a===0)tau=1+away*rho;
-      else if(h===1&&a===1)tau=1-rho;
-      if(tau<=0)return -Infinity;
-      if(tau!==1)score+=Math.log(tau);
-    }
-    return score;
-  };
-  let lo=-0.2,hi=0.2;
-  for(let i=0;i<36;i++){
-    const left=lo+(hi-lo)/3,right=hi-(hi-lo)/3;
-    if(objective(left)<objective(right))lo=left;else hi=right;
-  }
-  return (lo+hi)/2;
-}
-
 function fitDixonColes(matches: Row[], leagueHome: number, leagueAway: number, halfLifeDays = 180) {
   const valid=matches.filter(m=>Number.isFinite(Date.parse(String(m.kickoff_at||""))) && Number.isInteger(Number(m.home_score)) && Number.isInteger(Number(m.away_score)));
   const ids=Array.from(new Set(valid.flatMap(m=>[String(m.home_team_id),String(m.away_team_id)])));
