@@ -94,6 +94,9 @@ export default function Home() {
   const [tableView,setTableView]=useState("all");
   const [tableMinPoints,setTableMinPoints]=useState("");
   const [tableMinGD,setTableMinGD]=useState("");
+  const [backtestBusy,setBacktestBusy]=useState(false);
+  const [backtestError,setBacktestError]=useState("");
+  const [backtestResult,setBacktestResult]=useState<null|{tested:number;skipped:number;trainingStart:number;trainingEnd:number;accuracy:number;brier:number;logLoss:number;goalMae:number}>(null);
 
   const teamNames=useMemo(()=>Object.fromEntries(teams.map(t=>[t.$id,t.name||t.short_name||t.$id])),[teams]);
   const teamById=useMemo(()=>Object.fromEntries(teams.map(t=>[t.$id,t])),[teams]);
@@ -218,6 +221,66 @@ export default function Home() {
   };
 
 
+  const runChronologicalBacktest = async () => {
+    if(!modelLeagueId){setBacktestError("Select a competition first.");return;}
+    setBacktestBusy(true);setBacktestError("");setBacktestResult(null);
+    try {
+      const loaded=await fetchRows("matches",[query("equal","season",[SEASON]),query("equal","competition_id",[modelLeagueId])],true);
+      const finished=loaded.rows.filter(m=>{
+        const s=String(m.status||"").toLowerCase();
+        const done=["finished","complete","completed"].some(x=>s.includes(x));
+        const date=new Date(String(m.kickoff_at||"")).getTime();
+        return done&&Number.isFinite(date)&&m.home_team_id&&m.away_team_id&&m.home_team_id!==m.away_team_id&&m.home_score!==null&&m.home_score!==undefined&&m.away_score!==null&&m.away_score!==undefined&&Number.isInteger(Number(m.home_score))&&Number.isInteger(Number(m.away_score))&&Number(m.home_score)>=0&&Number(m.away_score)>=0;
+      }).sort((a,b)=>new Date(String(a.kickoff_at)).getTime()-new Date(String(b.kickoff_at)).getTime());
+      const minimumTraining=30;
+      if(finished.length<=minimumTraining){throw new Error("Not enough completed matches. At least 31 valid results are needed for a chronological test.");}
+      let tested=0,skipped=0,correct=0,brierSum=0,logLossSum=0,goalMaeSum=0;
+      const decayRho=Math.max(-0.2,Math.min(0.2,n(rho)));
+      for(let i=minimumTraining;i<finished.length;i++){
+        const train=finished.slice(0,i),fixture=finished[i];
+        const stats:Record<string,{hp:number;ap:number;hgf:number;hga:number;agf:number;aga:number}>={};
+        let homeGoals=0,awayGoals=0;
+        for(const m of train){
+          const hg=Number(m.home_score),ag=Number(m.away_score);
+          homeGoals+=hg;awayGoals+=ag;
+          const h=String(m.home_team_id),a=String(m.away_team_id);
+          stats[h]??={hp:0,ap:0,hgf:0,hga:0,agf:0,aga:0};
+          stats[a]??={hp:0,ap:0,hgf:0,hga:0,agf:0,aga:0};
+          stats[h].hp++;stats[h].hgf+=hg;stats[h].hga+=ag;
+          stats[a].ap++;stats[a].agf+=ag;stats[a].aga+=hg;
+        }
+        const hs=stats[String(fixture.home_team_id)],as=stats[String(fixture.away_team_id)];
+        if(!hs?.hp||!hs?.hp||!as?.ap||!as?.ap){skipped++;continue;}
+        const leagueHome=homeGoals/train.length,leagueAway=awayGoals/train.length;
+        if(!(leagueHome>0&&leagueAway>0)){skipped++;continue;}
+        const shrink=2;
+        const homeAttack=(hs.hgf+leagueHome*shrink)/(hs.hp+shrink);
+        const homeDefence=(hs.hga+leagueAway*shrink)/(hs.hp+shrink);
+        const awayAttack=(as.agf+leagueAway*shrink)/(as.ap+shrink);
+        const awayDefence=(as.aga+leagueHome*shrink)/(as.ap+shrink);
+        const lambdaH=homeAttack*awayDefence/leagueHome;
+        const lambdaA=awayAttack*homeDefence/leagueAway;
+        if(!Number.isFinite(lambdaH)||!Number.isFinite(lambdaA)||lambdaH<=0||lambdaA<=0){skipped++;continue;}
+        const grid=scoreMatrix(lambdaH,lambdaA,decayRho,true);
+        const probs=probabilities(grid);
+        const actualH=Number(fixture.home_score),actualA=Number(fixture.away_score);
+        const actual=actualH>actualA?0:actualH===actualA?1:2;
+        const outcomes=[probs.home,probs.draw,probs.away];
+        const predicted=outcomes.indexOf(Math.max(...outcomes));
+        if(predicted===actual)correct++;
+        brierSum+=outcomes.reduce((sum,p,j)=>sum+(p-(j===actual?1:0))**2,0);
+        logLossSum-=Math.log(Math.max(1e-12,outcomes[actual]));
+        let total=0,eh=0,ea=0;
+        grid.forEach((row,h)=>row.forEach((p,a)=>{total+=p;eh+=h*p;ea+=a*p;}));
+        goalMaeSum+=(Math.abs(eh/total-actualH)+Math.abs(ea/total-actualA))/2;
+        tested++;
+      }
+      if(!tested)throw new Error("No test matches could be evaluated. Teams need prior home and away records, and league scoring averages must be positive.");
+      setBacktestResult({tested,skipped,trainingStart:minimumTraining,trainingEnd:finished.length-1,accuracy:correct/tested,brier:brierSum/tested,logLoss:logLossSum/tested,goalMae:goalMaeSum/tested});
+    } catch(e) {setBacktestError(e instanceof Error?e.message:"Backtest failed.");}
+    finally {setBacktestBusy(false);}
+  };
+
   const tabs: {id:Tab;label:string}[]=[{id:"overview",label:"Overview"},{id:"leagues",label:"Leagues"},{id:"teams",label:"Teams"},{id:"fixtures",label:"Fixtures & results"},{id:"models",label:"Model lab"}];
   return <main className="app">
     <header className="top"><div className="topinner"><div className="brand">FOOTBALL<span>.</span></div><div className="season">SEASON 2026/27</div></div></header>
@@ -268,7 +331,16 @@ export default function Home() {
         <h3 className="result-heading">Both teams to score</h3><div className="prob-grid"><Probability label="BTTS Yes" value={dcModel!.bttsYes}/><Probability label="BTTS No" value={dcModel!.bttsNo}/></div>
         <h3 className="result-heading">Home team goals</h3><div className="prob-grid"><Probability label="Over 0.5" value={dcModel!.home05}/><Probability label="Under 0.5" value={dcModel!.homeUnder05}/><Probability label="Over 1.5" value={dcModel!.home15}/><Probability label="Under 1.5" value={dcModel!.homeUnder15}/></div>
         <h3 className="result-heading">Away team goals</h3><div className="prob-grid"><Probability label="Over 0.5" value={dcModel!.away05}/><Probability label="Under 0.5" value={dcModel!.awayUnder05}/><Probability label="Over 1.5" value={dcModel!.away15}/><Probability label="Under 1.5" value={dcModel!.awayUnder15}/></div></>}
-        </div><div className="card span12"><h2>Model notes</h2><p className="muted">The league home/away scoring averages form the baseline. Team attack and defence use the matching home/away splits. Dixon–Coles adjusts low scores (0–0, 0–1, 1–0, 1–1) with ρ. Results are educational estimates, not guarantees; ρ needs historical calibration and validation.</p></div>
+        </div>
+        <div className="card span12">
+          <div className="cardhead"><h2>Chronological model backtest</h2><span className="pill">Out-of-sample</span></div>
+          <p className="small">Tests the team home/away Dixon–Coles calculator against later completed matches in {modelLeagueName}. Each forecast uses only matches played before that fixture. A two-match shrinkage is applied to team rates; the ρ value above is held fixed and is not fitted.</p>
+          <button className="matchopen" onClick={runChronologicalBacktest} disabled={backtestBusy||!modelLeagueId}>{backtestBusy?"Running chronological test…":"Run chronological backtest"}</button>
+          {backtestError&&<div className="notice error" role="alert">{backtestError}</div>}
+          {backtestResult&&<><div className="stats backtest-stats"><Stat value={backtestResult.tested.toLocaleString()} label="Test matches"/><Stat value={pct(backtestResult.accuracy)} label="1X2 accuracy"/><Stat value={backtestResult.brier.toFixed(3)} label="Mean 1X2 Brier score"/><Stat value={backtestResult.logLoss.toFixed(3)} label="Mean 1X2 log loss"/><Stat value={backtestResult.goalMae.toFixed(3)} label="Mean goals MAE"/><Stat value={backtestResult.skipped.toLocaleString()} label="Skipped matches"/></div><p className="small">Training starts with {backtestResult.trainingStart} earlier results and expands one match at a time. Lower Brier, log loss and goal MAE are better; higher accuracy is better. The 0–8 score grid is normalized before scoring.</p></>}
+          <p className="small muted">This is a validation report, not a guarantee of future performance. If the season has too few completed fixtures, the test will report insufficient data rather than invent a score.</p>
+        </div>
+        <div className="card span12"><h2>Model notes</h2><p className="muted">The league home/away scoring averages form the baseline. Team attack and defence use the matching home/away splits. Dixon–Coles adjusts low scores (0–0, 0–1, 1–0, 1–1) with ρ. Results are educational estimates, not guarantees; ρ needs historical calibration and validation.</p></div>
       </section>}
       <footer className="footer">FOOTBALL · 2026/27 · Statistical information and educational modelling.</footer>
     </div>
