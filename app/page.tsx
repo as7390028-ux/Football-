@@ -57,7 +57,7 @@ function probabilities(grid: number[][]) {
 }
 
 function fitDixonColes(matches: Row[], leagueHome: number, leagueAway: number, halfLifeDays = 180) {
-  const valid=matches.filter(m=>Number.isFinite(Date.parse(String(m.kickoff_at||""))) && Number.isInteger(Number(m.home_score)) && Number.isInteger(Number(m.away_score)));
+  const valid=matches.filter(m=>Number.isFinite(Date.parse(String(m.kickoff_at||""))) && m.home_score!==null && m.home_score!==undefined && String(m.home_score).trim()!=="" && m.away_score!==null && m.away_score!==undefined && String(m.away_score).trim()!=="" && Number.isInteger(Number(m.home_score)) && Number.isInteger(Number(m.away_score)) && Number(m.home_score)>=0 && Number(m.away_score)>=0);
   const ids=Array.from(new Set(valid.flatMap(m=>[String(m.home_team_id),String(m.away_team_id)])));
   const index=Object.fromEntries(ids.map((id,i)=>[id,i]));
   const count=ids.length;
