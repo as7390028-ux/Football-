@@ -236,7 +236,7 @@ export default function Home() {
   const modelLambdaHome=calculatorMode==="manual"?(manualValid?manualValues[0]*manualValues[1]/manualValues[4]:0):(fittedHomeLambda>0?fittedHomeLambda:lambdaHome);
   const modelLambdaAway=calculatorMode==="manual"?(manualValid?manualValues[2]*manualValues[3]/manualValues[5]:0):(fittedAwayLambda>0?fittedAwayLambda:lambdaAway);
   const calculatorRho=validExpectedGoals(modelLambdaHome,modelLambdaAway)?safeRho(modelLambdaHome,modelLambdaAway,calculatorMode==="teams"&&fittedCalculator?fittedCalculator.rho:n(rho)):n(rho);
-  const validModel=calculatorMode==="manual"?manualValid:(Boolean(calculatorLeagueId)&&modelLambdaHome>0&&modelLambdaAway>0&&homeTeamId!==awayTeamId&&Boolean(homeTeam)&&Boolean(awayTeam));
+  const validModel=calculatorMode==="manual"?(manualValid&&validExpectedGoals(modelLambdaHome,modelLambdaAway)):(Boolean(calculatorLeagueId)&&validExpectedGoals(modelLambdaHome,modelLambdaAway)&&homeTeamId!==awayTeamId&&Boolean(homeTeam)&&Boolean(awayTeam));
   const dcModel=validModel?probabilities(scoreMatrix(modelLambdaHome,modelLambdaAway,calculatorRho,true)):null;
 
   const filteredMatches=useMemo(()=>{
