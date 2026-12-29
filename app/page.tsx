@@ -88,6 +88,54 @@ function estimateRho(matches: Row[], leagueHome: number, leagueAway: number) {
   }
   return (lo+hi)/2;
 }
+
+function fitDixonColes(matches: Row[], leagueHome: number, leagueAway: number) {
+  const ids=Array.from(new Set(matches.flatMap(m=>[String(m.home_team_id),String(m.away_team_id)])));
+  const index=Object.fromEntries(ids.map((id,i)=>[id,i]));
+  const count=ids.length;
+  const attack=Array(count).fill(0), defence=Array(count).fill(0);
+  let mu=Math.log(Math.sqrt(leagueHome*leagueAway));
+  let homeAdv=0.5*Math.log(leagueHome/leagueAway), rho=0;
+  const params=[...attack,...defence,mu,homeAdv,rho];
+  const first=Array(params.length).fill(0), second=Array(params.length).fill(0);
+  const beta1=.9,beta2=.999,eps=1e-8,lr=.018;
+  const observations=matches.map(m=>({h:index[String(m.home_team_id)],a:index[String(m.away_team_id)],hg:Number(m.home_score),ag:Number(m.away_score)})).filter(x=>Number.isInteger(x.h)&&Number.isInteger(x.a)&&Number.isFinite(x.hg)&&Number.isFinite(x.ag));
+  for(let step=1;step<=650;step++){
+    const g=Array(params.length).fill(0);
+    for(const x of observations){
+      const ih=x.h,ia=x.a;
+      const lh=Math.max(.03,Math.min(8,Math.exp(params[2*count]+params[2*count+1]+params[ih]-params[count+ia])));
+      const la=Math.max(.03,Math.min(8,Math.exp(params[2*count]+params[ia]-params[count+ih])));
+      let tau=1,dH=0,dA=0,dR=0;
+      if(x.hg===0&&x.ag===0){tau=1-lh*la*params[2*count+2];dH=-lh*la*params[2*count+2];dA=dH;dR=-lh*la;}
+      else if(x.hg===0&&x.ag===1){tau=1+lh*params[2*count+2];dH=lh*params[2*count+2];dR=lh;}
+      else if(x.hg===1&&x.ag===0){tau=1+la*params[2*count+2];dA=la*params[2*count+2];dR=la;}
+      else if(x.hg===1&&x.ag===1){tau=1-params[2*count+2];dR=-1;}
+      tau=Math.max(tau,1e-7);
+      const gh=x.hg-lh+dH/tau,ga=x.ag-la+dA/tau;
+      g[2*count]+=gh+ga;g[2*count+1]+=gh;g[ih]+=gh;g[count+ia]-=gh;
+      g[ia]+=ga;g[count+ih]-=ga;g[2*count+2]+=dR/tau;
+    }
+    const denom=Math.max(1,observations.length);
+    for(let j=0;j<g.length;j++)g[j]/=denom;
+    for(let j=0;j<2*count;j++)g[j]-=.025*params[j];
+    g[2*count+1]-=.01*params[2*count+1];
+    for(let j=0;j<params.length;j++){
+      first[j]=beta1*first[j]+(1-beta1)*g[j];
+      second[j]=beta2*second[j]+(1-beta2)*g[j]*g[j];
+      const m=first[j]/(1-Math.pow(beta1,step)),v=second[j]/(1-Math.pow(beta2,step));
+      params[j]+=lr*m/(Math.sqrt(v)+eps);
+    }
+    params[2*count+2]=Math.max(-.2,Math.min(.2,params[2*count+2]));
+    let meanA=0,meanD=0;
+    for(let j=0;j<count;j++){meanA+=params[j];meanD+=params[count+j];}
+    meanA/=Math.max(1,count);meanD/=Math.max(1,count);
+    for(let j=0;j<count;j++){params[j]-=meanA;params[count+j]-=meanD;}
+    params[2*count]+=meanA-meanD;
+  }
+  return {attack:Object.fromEntries(ids.map((id,i)=>[id,params[i]])),defence:Object.fromEntries(ids.map((id,i)=>[id,params[count+i]])),mu:params[2*count],homeAdv:params[2*count+1],rho:params[2*count+2],observations:observations.length};
+}
+
 const pct = (v: number) => `${(v*100).toFixed(1)}%`;
 
 export default function Home() {
@@ -293,14 +341,10 @@ export default function Home() {
         if(!hs?.hp||!as?.ap){skipped++;continue;}
         const leagueHome=homeGoals/train.length,leagueAway=awayGoals/train.length;
         if(!(leagueHome>0&&leagueAway>0)){skipped++;continue;}
-        const fittedRho=estimateRho(train,leagueHome,leagueAway);
-        const shrink=2;
-        const homeAttack=(hs.hgf+leagueHome*shrink)/(hs.hp+shrink);
-        const homeDefence=(hs.hga+leagueAway*shrink)/(hs.hp+shrink);
-        const awayAttack=(as.agf+leagueAway*shrink)/(as.ap+shrink);
-        const awayDefence=(as.aga+leagueHome*shrink)/(as.ap+shrink);
-        const lambdaH=homeAttack*awayDefence/leagueHome;
-        const lambdaA=awayAttack*homeDefence/leagueAway;
+        const fitted=fitDixonColes(train,leagueHome,leagueAway);
+        const fittedRho=fitted.rho;
+        const lambdaH=Math.exp(fitted.mu+fitted.homeAdv+fitted.attack[String(fixture.home_team_id)]-fitted.defence[String(fixture.away_team_id)]);
+        const lambdaA=Math.exp(fitted.mu+fitted.attack[String(fixture.away_team_id)]-fitted.defence[String(fixture.home_team_id)]);
         if(!Number.isFinite(lambdaH)||!Number.isFinite(lambdaA)||lambdaH<=0||lambdaA<=0){skipped++;continue;}
         const grid=scoreMatrix(lambdaH,lambdaA,fittedRho,true);
         const probs=probabilities(grid);
@@ -376,10 +420,10 @@ export default function Home() {
         </div>
         <div className="card span12">
           <div className="cardhead"><h2>Chronological model backtest</h2><span className="pill">Out-of-sample</span></div>
-          <p className="small">Tests the team home/away Dixon–Coles calculator against later completed matches in {modelLeagueName}. Each forecast uses only matches played before that fixture. A two-match shrinkage is applied to team rates; ρ is fitted separately for each forecast using only earlier training results; future results are not used.</p>
+          <p className="small">Tests the team home/away Dixon–Coles calculator against later completed matches in {modelLeagueName}. Each forecast uses only matches played before that fixture. A two-match shrinkage is applied to team rates; attack, defence, home advantage and ρ are jointly fitted for each forecast using only earlier training results; future results are not used.</p>
           <button className="matchopen" onClick={runChronologicalBacktest} disabled={backtestBusy||!modelLeagueId}>{backtestBusy?"Running chronological test…":"Run chronological backtest"}</button>
           {backtestError&&<div className="notice error" role="alert">{backtestError}</div>}
-          {backtestResult&&<><div className="stats backtest-stats"><Stat value={backtestResult.tested.toLocaleString()} label="Test matches"/><Stat value={pct(backtestResult.accuracy)} label="1X2 accuracy"/><Stat value={backtestResult.brier.toFixed(3)} label="Mean 1X2 Brier score"/><Stat value={backtestResult.logLoss.toFixed(3)} label="Mean 1X2 log loss"/><Stat value={backtestResult.goalMae.toFixed(3)} label="Mean goals MAE"/><Stat value={backtestResult.rho.toFixed(3)} label="Mean fitted ρ"/><Stat value={backtestResult.skipped.toLocaleString()} label="Skipped matches"/></div><p className="small">Training starts with {backtestResult.trainingStart} earlier results and expands one match at a time. Lower Brier, log loss and goal MAE are better; higher accuracy is better. Mean fitted ρ is averaged across test forecasts. The 0–8 score grid is normalized before scoring.</p></>}
+          {backtestResult&&<><div className="stats backtest-stats"><Stat value={backtestResult.tested.toLocaleString()} label="Test matches"/><Stat value={pct(backtestResult.accuracy)} label="1X2 accuracy"/><Stat value={backtestResult.brier.toFixed(3)} label="Mean 1X2 Brier score"/><Stat value={backtestResult.logLoss.toFixed(3)} label="Mean 1X2 log loss"/><Stat value={backtestResult.goalMae.toFixed(3)} label="Mean goals MAE"/><Stat value={backtestResult.rho.toFixed(3)} label="Mean fitted ρ"/><Stat value={backtestResult.skipped.toLocaleString()} label="Skipped matches"/></div><p className="small">Training starts with {backtestResult.trainingStart} earlier results and expands one match at a time. Lower Brier, log loss and goal MAE are better; higher accuracy is better. Mean fitted ρ is averaged across test forecasts. Parameters are estimated by maximizing the Dixon–Coles likelihood with constrained ρ and regularized team strengths. The 0–8 score grid is normalized before scoring.</p></>}
           <p className="small muted">This is a validation report, not a guarantee of future performance. If the season has too few completed fixtures, the test will report insufficient data rather than invent a score.</p>
         </div>
         <div className="card span12"><h2>Model notes</h2><p className="muted">The league home/away scoring averages form the baseline. Team attack and defence use the matching home/away splits. Dixon–Coles adjusts low scores (0–0, 0–1, 1–0, 1–1) with ρ. Results are educational estimates, not guarantees; ρ needs historical calibration and validation.</p></div>
