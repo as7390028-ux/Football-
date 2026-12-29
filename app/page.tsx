@@ -105,9 +105,15 @@ function fitDixonColes(matches: Row[], leagueHome: number, leagueAway: number, h
   const params=[...Array(count).fill(0),...Array(count).fill(0),Math.log(Math.sqrt(leagueHome*leagueAway)),.5*Math.log(leagueHome/leagueAway),0];
   const first=Array(params.length).fill(0),second=Array(params.length).fill(0);
   const beta1=.9,beta2=.999,eps=1e-8,lr=.012;
-  const maxRate=Math.max(leagueHome,leagueAway,4);
-  const rhoBound=Math.min(.2,.95/(maxRate*maxRate));
   for(let step=1;step<=1000;step++){
+    let maxLambdaH=.03,maxLambdaA=.03;
+    for(const x of observations){
+      maxLambdaH=Math.max(maxLambdaH,Math.exp(params[2*count]+params[2*count+1]+params[x.h]-params[count+x.a]));
+      maxLambdaA=Math.max(maxLambdaA,Math.exp(params[2*count]+params[x.a]-params[count+x.h]));
+    }
+    const safeMagnitude=Math.max(maxLambdaH*maxLambdaA,maxLambdaH,maxLambdaA,1);
+    const rhoLower=-Math.min(.2,.95/safeMagnitude);
+    params[2*count+2]=Math.max(rhoLower,Math.min(.2,params[2*count+2]));
     const g=Array(params.length).fill(0);
     for(const x of observations){
       const ih=x.h,ia=x.a;
@@ -133,7 +139,7 @@ function fitDixonColes(matches: Row[], leagueHome: number, leagueAway: number, h
       const m=first[j]/(1-Math.pow(beta1,step)),v=second[j]/(1-Math.pow(beta2,step));
       params[j]+=lr*m/(Math.sqrt(v)+eps);
     }
-    params[2*count+2]=Math.max(-rhoBound,Math.min(rhoBound,params[2*count+2]));
+    params[2*count+2]=Math.max(rhoLower,Math.min(.2,params[2*count+2]));
     let meanA=0,meanD=0;
     for(let j=0;j<count;j++){meanA+=params[j];meanD+=params[count+j];}
     meanA/=count;meanD/=count;
