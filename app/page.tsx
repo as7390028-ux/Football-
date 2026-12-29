@@ -328,8 +328,14 @@ export default function Home() {
       const minimumTraining=30;
       if(finished.length<=minimumTraining){throw new Error("Not enough completed matches. At least 31 valid results are needed for a chronological test.");}
       let tested=0,skipped=0,correct=0,brierSum=0,logLossSum=0,goalMaeSum=0,rhoSum=0;
-      for(let i=minimumTraining;i<finished.length;i++){
-        const train=finished.slice(0,i),fixture=finished[i];
+      // Never train on a fixture sharing the test kickoff timestamp.
+      let testStart=minimumTraining;
+      while(testStart<finished.length && new Date(String(finished[testStart].kickoff_at)).getTime()===new Date(String(finished[testStart-1].kickoff_at)).getTime()) testStart++;
+      for(let i=testStart;i<finished.length;){
+        const kickoff=new Date(String(finished[i].kickoff_at)).getTime();
+        let batchEnd=i+1;
+        while(batchEnd<finished.length && new Date(String(finished[batchEnd].kickoff_at)).getTime()===kickoff) batchEnd++;
+        const train=finished.slice(0,i),batch=finished.slice(i,batchEnd);
         const stats:Record<string,{hp:number;ap:number;hgf:number;hga:number;agf:number;aga:number}>={};
         let homeGoals=0,awayGoals=0;
         for(const m of train){
@@ -341,29 +347,32 @@ export default function Home() {
           stats[h].hp++;stats[h].hgf+=hg;stats[h].hga+=ag;
           stats[a].ap++;stats[a].agf+=ag;stats[a].aga+=hg;
         }
-        const hs=stats[String(fixture.home_team_id)],as=stats[String(fixture.away_team_id)];
-        if(!hs?.hp||!as?.ap){skipped++;continue;}
         const leagueHome=homeGoals/train.length,leagueAway=awayGoals/train.length;
-        if(!(leagueHome>0&&leagueAway>0)){skipped++;continue;}
+        if(!(leagueHome>0&&leagueAway>0)){skipped+=batch.length;i=batchEnd;continue;}
         const fitted=fitDixonColes(train,leagueHome,leagueAway);
         const fittedRho=fitted.rho;
-        const lambdaH=Math.exp(fitted.mu+fitted.homeAdv+fitted.attack[String(fixture.home_team_id)]-fitted.defence[String(fixture.away_team_id)]);
-        const lambdaA=Math.exp(fitted.mu+fitted.attack[String(fixture.away_team_id)]-fitted.defence[String(fixture.home_team_id)]);
-        if(!Number.isFinite(lambdaH)||!Number.isFinite(lambdaA)||lambdaH<=0||lambdaA<=0){skipped++;continue;}
-        const grid=scoreMatrix(lambdaH,lambdaA,fittedRho,true);
-        const probs=probabilities(grid);
-        const actualH=Number(fixture.home_score),actualA=Number(fixture.away_score);
-        const actual=actualH>actualA?0:actualH===actualA?1:2;
-        const outcomes=[probs.home,probs.draw,probs.away];
-        const predicted=outcomes.indexOf(Math.max(...outcomes));
-        if(predicted===actual)correct++;
-        brierSum+=outcomes.reduce((sum,p,j)=>sum+(p-(j===actual?1:0))**2,0);
-        logLossSum-=Math.log(Math.max(1e-12,outcomes[actual]));
-        let total=0,eh=0,ea=0;
-        grid.forEach((row,h)=>row.forEach((p,a)=>{total+=p;eh+=h*p;ea+=a*p;}));
-        goalMaeSum+=(Math.abs(eh/total-actualH)+Math.abs(ea/total-actualA))/2;
-        rhoSum+=fittedRho;
-        tested++;
+        for(const fixture of batch){
+          const hs=stats[String(fixture.home_team_id)],as=stats[String(fixture.away_team_id)];
+          if(!hs?.hp||!as?.ap){skipped++;continue;}
+          const lambdaH=Math.exp(fitted.mu+fitted.homeAdv+fitted.attack[String(fixture.home_team_id)]-fitted.defence[String(fixture.away_team_id)]);
+          const lambdaA=Math.exp(fitted.mu+fitted.attack[String(fixture.away_team_id)]-fitted.defence[String(fixture.home_team_id)]);
+          if(!Number.isFinite(lambdaH)||!Number.isFinite(lambdaA)||lambdaH<=0||lambdaA<=0){skipped++;continue;}
+          const grid=scoreMatrix(lambdaH,lambdaA,fittedRho,true);
+          const probs=probabilities(grid);
+          const actualH=Number(fixture.home_score),actualA=Number(fixture.away_score);
+          const actual=actualH>actualA?0:actualH===actualA?1:2;
+          const outcomes=[probs.home,probs.draw,probs.away];
+          const predicted=outcomes.indexOf(Math.max(...outcomes));
+          if(predicted===actual)correct++;
+          brierSum+=outcomes.reduce((sum,p,j)=>sum+(p-(j===actual?1:0))**2,0);
+          logLossSum-=Math.log(Math.max(1e-12,outcomes[actual]));
+          let total=0,eh=0,ea=0;
+          grid.forEach((row,h)=>row.forEach((p,a)=>{total+=p;eh+=h*p;ea+=a*p;}));
+          goalMaeSum+=(Math.abs(eh/total-actualH)+Math.abs(ea/total-actualA))/2;
+          rhoSum+=fittedRho;
+          tested++;
+        }
+        i=batchEnd;
       }
       if(!tested)throw new Error("No test matches could be evaluated. Teams need prior home and away records, and league scoring averages must be positive.");
       setBacktestResult({tested,skipped,trainingStart:minimumTraining,trainingEnd:finished.length-1,accuracy:correct/tested,brier:brierSum/tested,logLoss:logLossSum/tested,goalMae:goalMaeSum/tested,rho:rhoSum/tested});
