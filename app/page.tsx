@@ -98,7 +98,7 @@ export default function Home() {
   const teamById=useMemo(()=>Object.fromEntries(teams.map(t=>[t.$id,t])),[teams]);
   const selectedName=competitions.find(c=>c.$id===selected)?.name||"Competition";
   const modelLeagueName=competitions.find(c=>c.$id===modelLeagueId)?.name||"Select a competition";
-  const modelLeagueTeamStats=useMemo(()=>teamStats.filter(t=>String(t.competition_id||selected)===modelLeagueId),[teamStats,modelLeagueId,selected]);
+  const modelLeagueTeamStats=useMemo(()=>allTeamStats.filter(t=>String(t.competition_id)===modelLeagueId),[allTeamStats,modelLeagueId]);
   const modelLeagueAverages=useMemo(()=>{const sum=(k:string)=>modelLeagueTeamStats.reduce((v,x)=>v+n(x[k]),0);const hp=sum("home_played"),ap=sum("away_played"),hg=sum("home_goals_for"),ag=sum("away_goals_for");return {homePlayed:hp,home:hp?hg/hp:0,away:ap?ag/ap:0,overall:hp?(hg+ag)/hp:0};},[modelLeagueTeamStats]);
   const allTeamNames=useMemo(()=>Object.fromEntries(allTeams.map(t=>[t.$id,t.name||t.short_name||t.$id])),[allTeams]);
   const directoryRows=useMemo<Array<Row & {team?:Row}>>(()=>allTeamStats.map(s=>({...s,team:allTeams.find(t=>String(t.$id)===String(s.team_id))})).filter((s):s is Row & {team:Row}=>Boolean(s.team)),[allTeamStats,allTeams]);
