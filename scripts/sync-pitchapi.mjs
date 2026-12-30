@@ -365,9 +365,14 @@ async function main() {
       totals[seasonResult] += 1;
     }
 
-    if (["super-lig", "saudi-pro-league"].includes(target.key)) {
-      await removeStoredDuplicates(league.id, season, true);
-    }
+    // Clean up pre-existing duplicate rows for every competition.
+    // Most leagues distinguish the two home/away legs by kickoff date;
+    // Saudi and Turkish single-round pairings are unique by ordered teams.
+    await removeStoredDuplicates(
+      league.id,
+      season,
+      ["super-lig", "saudi-pro-league"].includes(target.key)
+    );
     console.log(`${league.name} (${season}): ${uniqueMatches.length} unique fixtures/results from ${matches.length} provider records, ${teamsSeen.size} teams.`);
   }
 
