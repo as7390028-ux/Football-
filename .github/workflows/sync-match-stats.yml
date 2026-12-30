@@ -51,7 +51,7 @@ jobs:
       fail-fast: false
       max-parallel: 1
       matrix:
-        competition: ${{ (github.event_name == 'schedule' || github.event_name == 'push' || inputs.competition == 'all') && fromJSON('["premier-league","la-liga","bundesliga","serie-a","ligue-1","champions-league","europa-league","super-lig","eredivisie","saudi-pro-league"]') || fromJSON(format('["{0}"]', inputs.competition)) }}
+        competition: ${{ (github.event_name == 'schedule' || github.event_name == 'push' || inputs.competition == 'all') && fromJSON('["premier-league","la-liga","bundesliga","serie-a","ligue-1","champions-league","europa-league","conference-league","super-lig","eredivisie","saudi-pro-league"]') || fromJSON(format('["{0}"]', inputs.competition)) }}
     steps:
       - uses: actions/checkout@v4
       - name: Import match-level statistics and xG
