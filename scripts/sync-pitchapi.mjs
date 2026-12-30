@@ -225,15 +225,27 @@ async function removeStoredDuplicates(competitionId, season) {
     usedTeamDays.add(awayDay);
   }
 
+  let deleted = 0;
+  let alreadyMissing = 0;
   for (const duplicate of rejected) {
-    await request(
-      `${APPWRITE_ENDPOINT}${tablePath("matches")}/rows/${encodeURIComponent(duplicate.$id)}`,
-      appwriteHeaders,
-      { method: "DELETE" },
-      "Delete duplicate or same-team same-day match"
-    );
+    try {
+      await request(
+        `${APPWRITE_ENDPOINT}${tablePath("matches")}/rows/${encodeURIComponent(duplicate.$id)}`,
+        appwriteHeaders,
+        { method: "DELETE" },
+        "Delete duplicate or same-team same-day match"
+      );
+      deleted += 1;
+    } catch (error) {
+      // Another cleanup pass or concurrent sync may already have removed it.
+      if (error.status === 404) {
+        alreadyMissing += 1;
+        continue;
+      }
+      throw error;
+    }
   }
-  console.log(`${competitionId}: removed ${rejected.length} duplicate/conflicting rows from Appwrite matches; ${kept.length} retained.`);
+  console.log(`${competitionId}: deleted ${deleted} duplicate/conflicting rows; ${alreadyMissing} were already missing; ${kept.length} retained.`);
 }
 async function setPublicRead(table) {
   await request(`${APPWRITE_ENDPOINT}${tablePath(table)}`, appwriteHeaders, {
