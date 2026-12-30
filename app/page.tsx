@@ -296,7 +296,7 @@ export default function Home() {
         if(globalStats.rows.length)setDirectoryTeamId(String(globalStats.rows[0].team_id));
         const sorted=c.rows.sort((a,b)=>String(a.name).localeCompare(String(b.name)));
         setCompetitions(sorted); setMatchesTotal(m.total);
-        if(sorted.length){setSelected(sorted[0].$id);setCalculatorLeagueId(sorted[0].$id);setStatus(`Connected · ${sorted.length} competitions · ${m.total.toLocaleString()} match records`);}
+        if(sorted.length){const defaultCompetitionId=String(sorted[0].$id);setSelected(defaultCompetitionId);setModelLeagueId(defaultCompetitionId);setCalculatorLeagueId(defaultCompetitionId);setStatus(`Connected · ${sorted.length} competitions · ${m.total.toLocaleString()} match records`);}
         else setStatus("No 2026/27 competitions found.");
       } catch(e) { setStatus("Data connection failed."); setError(e instanceof Error?e.message:"Appwrite connection failed."); }
     })();
