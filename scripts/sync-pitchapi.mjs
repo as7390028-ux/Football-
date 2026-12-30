@@ -180,14 +180,16 @@ async function removeStoredDuplicates(competitionId, season) {
   let offset = 0;
   while (true) {
     const url = new URL(`${APPWRITE_ENDPOINT}${tablePath("matches")}/rows`);
-    url.searchParams.set("limit", "100");
+    // Appwrite may return a smaller page than requested. Use its
+    // documented 25-row page size and advance by the actual batch length.
+    url.searchParams.set("limit", "25");
     url.searchParams.set("offset", String(offset));
     url.searchParams.append("queries[]", query("competition_id", competitionId));
     url.searchParams.append("queries[]", query("season", season));
     const page = await request(url.toString(), appwriteHeaders, {}, "List stored matches for duplicate cleanup");
     const batch = page.rows || [];
     stored.push(...batch);
-    if (batch.length < 100 || stored.length >= Number(page.total || 0)) break;
+    if (batch.length < 25 || stored.length >= Number(page.total || 0)) break;
     offset += batch.length;
   }
 
