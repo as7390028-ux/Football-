@@ -25,9 +25,9 @@ The current interface includes:
 - Team directory and 2026/27 team-season statistics
 - Fixture and result search with match details
 - A manual and team-based Poisson/Dixon–Coles model calculator
-- A chronological out-of-sample model backtest with accuracy, Brier score, log loss, and goal MAE
+- A chronological out-of-sample model backtest with fitted Dixon–Coles parameters, calibration, Brier score, log loss, 1X2 accuracy, and goal MAE
 
-The backtest trains on earlier completed matches only and evaluates later matches in date order. Its current rho value is fixed by the calculator setting; it is not automatically fitted.
+The chronological backtest fits Dixon–Coles parameters separately for each competition using only earlier completed matches, with a 180-day half-life for time weighting. Matches on the same UTC date are evaluated together so later results from that date cannot leak into training. It reports 1X2 accuracy, Brier score, log loss, expected-goals error, and calibration against league-average and team-rate baselines. Results are descriptive historical evaluation, not a guarantee of future performance.
 
 ## Data connection
 
@@ -43,6 +43,13 @@ The frontend currently reads these Appwrite TablesDB tables:
 The browser sends the Appwrite endpoint and project ID as public client configuration and reads rows using the Appwrite project's table permissions. No Appwrite server API key or PitchAPI secret should be placed in browser code.
 
 The presence of the Appwrite client integration in the source does not by itself guarantee that data is available. The Appwrite project must contain the expected 2026/27 rows, table IDs/attributes must match the app's queries, and read permissions must allow the intended access. Runtime data loading should be verified in the live site.
+
+## Data refresh automation
+
+- `sync-pitchapi.yml` refreshes competition, team, fixture, result, standings, and team-season records daily at 03:00 UTC and can also be run manually.
+- `sync-match-stats.yml` refreshes recent match statistics daily at 03:35 UTC and can also be run manually for a selected competition or the full season.
+- Code pushes do not automatically launch a full-season match-statistics reimport. This avoids unexpectedly consuming provider quota during ordinary website updates.
+- Check the Actions tab after scheduled runs. A green workflow confirms the job completed, not that every provider field was available; missing xG remains null rather than being fabricated.
 
 ## Development
 
