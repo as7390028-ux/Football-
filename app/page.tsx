@@ -328,130 +328,108 @@ export default function Home() {
 
 
   const runChronologicalBacktest = async () => {
-    if(!modelLeagueId){setBacktestError("Select a competition first.");return;}
     setBacktestBusy(true);setBacktestError("");setBacktestResult(null);
     try {
-      const loaded=await fetchRows("matches",[query("equal","season",[SEASON]),query("equal","competition_id",[modelLeagueId])],true);
-      const finished=loaded.rows.filter(m=>{
+      // One chronological evaluation across every competition in the selected season.
+      const loaded=await fetchRows("matches",[query("equal","season",[SEASON])],true);
+      const valid=(loaded.rows||[]).filter(m=>{
         const s=String(m.status||"").toLowerCase();
         const done=["finished","complete","completed"].some(x=>s.includes(x));
-        const date=new Date(String(m.kickoff_at||"")).getTime();
-        return done&&Number.isFinite(date)&&m.home_team_id&&m.away_team_id&&m.home_team_id!==m.away_team_id&&m.home_score!==null&&m.home_score!==undefined&&String(m.home_score).trim()!==""&&m.away_score!==null&&m.away_score!==undefined&&String(m.away_score).trim()!==""&&Number.isInteger(Number(m.home_score))&&Number.isInteger(Number(m.away_score))&&Number(m.home_score)>=0&&Number(m.away_score)>=0;
-      }).sort((a,b)=>new Date(String(a.kickoff_at)).getTime()-new Date(String(b.kickoff_at)).getTime());
+        const date=Date.parse(String(m.kickoff_at||""));
+        return done&&Number.isFinite(date)&&m.competition_id&&m.home_team_id&&m.away_team_id&&String(m.home_team_id)!==String(m.away_team_id)&&m.home_score!==null&&m.home_score!==undefined&&String(m.home_score).trim()!==""&&m.away_score!==null&&m.away_score!==undefined&&String(m.away_score).trim()!==""&&Number.isInteger(Number(m.home_score))&&Number.isInteger(Number(m.away_score))&&Number(m.home_score)>=0&&Number(m.away_score)>=0;
+      }).sort((a,b)=>Date.parse(String(a.kickoff_at))-Date.parse(String(b.kickoff_at)));
+      if(!valid.length)throw new Error("No completed, valid 2026/27 matches were found.");
+      const groups=new Map<string,Row[]>();
+      for(const m of valid){const id=String(m.competition_id);if(!groups.has(id))groups.set(id,[]);groups.get(id)!.push(m);}
       const minimumTraining=30;
-      if(finished.length<=minimumTraining){throw new Error("Not enough completed matches. At least 31 valid results are needed for a chronological test.");}
-      const kickoffDay=(m:Row)=>new Date(String(m.kickoff_at)).toISOString().slice(0,10);
-      let tested=0,skipped=0,correct=0,brierSum=0,logLossSum=0,goalMaeSum=0,rhoSum=0,rhoMin=Infinity,rhoMax=-Infinity,rhoAbsSum=0,baseCorrect=0,baseBrier=0,baseLogLoss=0,baseGoalMae=0,teamBaseCorrect=0,teamBaseBrier=0,teamBaseLogLoss=0,teamBaseGoalMae=0,originalCorrect=0,originalBrier=0,originalLogLoss=0,originalGoalMae=0;
+      let tested=0,skipped=0,trainingStart=0,trainingEnd=0,correct=0,brierSum=0,logLossSum=0,goalMaeSum=0,rhoSum=0,rhoMin=Infinity,rhoMax=-Infinity,rhoAbsSum=0,baseCorrect=0,baseBrier=0,baseLogLoss=0,baseGoalMae=0,teamBaseCorrect=0,teamBaseBrier=0,teamBaseLogLoss=0,teamBaseGoalMae=0,originalCorrect=0,originalBrier=0,originalLogLoss=0,originalGoalMae=0;
+      let testFrom="",testTo="";
       const makeCalibration=()=>Array.from({length:10},()=>({count:0,confidence:0,correct:0}));
       const calibration=makeCalibration(),baselineCalibration=makeCalibration(),teamBaselineCalibration=makeCalibration(),originalCalibration=makeCalibration();
-      const ou25={dc:{overCorrect:0,overCount:0,underCorrect:0,underCount:0,correct:0,overBrier:0,overLogLoss:0,overProbabilitySum:0},league:{overCorrect:0,overCount:0,underCorrect:0,underCount:0,correct:0,overBrier:0,overLogLoss:0,overProbabilitySum:0},team:{overCorrect:0,overCount:0,underCorrect:0,underCount:0,correct:0,overBrier:0,overLogLoss:0,overProbabilitySum:0}};
-      const recordOver25=(key:keyof typeof ou25,grid:number[][],actualOver:boolean)=>{let total=0,over=0;grid.forEach((row,h)=>row.forEach((p,a)=>{total+=p;if(h+a>=3)over+=p;}));const pOver=over/total,predictedOver=pOver>=0.5;const m=ou25[key];const target=actualOver?1:0;m.overBrier+=(pOver-target)**2;m.overLogLoss-=Math.log(Math.max(1e-12,actualOver?pOver:1-pOver));m.overProbabilitySum+=pOver;if(actualOver){m.overCount++;if(predictedOver)m.overCorrect++;}else{m.underCount++;if(!predictedOver)m.underCorrect++;}if(predictedOver===actualOver)m.correct++;};
       const recordCalibration=(bins:{count:number;confidence:number;correct:number}[],outcomes:number[],actual:number)=>{const confidence=Math.max(...outcomes),index=Math.min(9,Math.floor(confidence*10)),predicted=outcomes.indexOf(confidence);bins[index].count++;bins[index].confidence+=confidence;if(predicted===actual)bins[index].correct++;};
-      // Keep every match from the same UTC date together to prevent same-day leakage.
-      let testStart=minimumTraining;
-      while(testStart<finished.length && kickoffDay(finished[testStart])===kickoffDay(finished[testStart-1])) testStart++;
-      for(let i=testStart;i<finished.length;){
-        const day=kickoffDay(finished[i]);
-        let batchEnd=i+1;
-        while(batchEnd<finished.length && kickoffDay(finished[batchEnd])===day) batchEnd++;
-        const train=finished.slice(0,i),batch=finished.slice(i,batchEnd);
-        const stats:Record<string,{hp:number;ap:number;hgf:number;hga:number;agf:number;aga:number}>={};
-        let homeGoals=0,awayGoals=0;
-        for(const m of train){
-          const hg=Number(m.home_score),ag=Number(m.away_score);
-          homeGoals+=hg;awayGoals+=ag;
-          const h=String(m.home_team_id),a=String(m.away_team_id);
-          stats[h]??={hp:0,ap:0,hgf:0,hga:0,agf:0,aga:0};
-          stats[a]??={hp:0,ap:0,hgf:0,hga:0,agf:0,aga:0};
-          stats[h].hp++;stats[h].hgf+=hg;stats[h].hga+=ag;
-          stats[a].ap++;stats[a].agf+=ag;stats[a].aga+=hg;
+      const meanGoalError=(grid:number[][],actualH:number,actualA:number)=>{let total=0,eh=0,ea=0;grid.forEach((row,h)=>row.forEach((p,a)=>{total+=p;eh+=h*p;ea+=a*p;}));return total?((Math.abs(eh/total-actualH)+Math.abs(ea/total-actualA))/2):0;};
+      // Each competition gets its own league averages and fitted team parameters.
+      for(const [,competitionMatches] of groups){
+        const finished=competitionMatches;
+        if(finished.length<=minimumTraining){skipped+=finished.length;continue;}
+        const kickoffDay=(m:Row)=>new Date(String(m.kickoff_at)).toISOString().slice(0,10);
+        let testStart=minimumTraining;
+        while(testStart<finished.length&&kickoffDay(finished[testStart])===kickoffDay(finished[testStart-1]))testStart++;
+        trainingStart+=testStart;
+        trainingEnd+=finished.length-1;
+        for(let i=testStart;i<finished.length;){
+          const day=kickoffDay(finished[i]);
+          let batchEnd=i+1;
+          while(batchEnd<finished.length&&kickoffDay(finished[batchEnd])===day)batchEnd++;
+          const train=finished.slice(0,i),batch=finished.slice(i,batchEnd);
+          const stats:Record<string,{hp:number;ap:number;hgf:number;hga:number;agf:number;aga:number}>={};
+          let homeGoals=0,awayGoals=0;
+          for(const m of train){
+            const hg=Number(m.home_score),ag=Number(m.away_score);
+            homeGoals+=hg;awayGoals+=ag;
+            const h=String(m.home_team_id),a=String(m.away_team_id);
+            stats[h]??={hp:0,ap:0,hgf:0,hga:0,agf:0,aga:0};
+            stats[a]??={hp:0,ap:0,hgf:0,hga:0,agf:0,aga:0};
+            stats[h].hp++;stats[h].hgf+=hg;stats[h].hga+=ag;
+            stats[a].ap++;stats[a].agf+=ag;stats[a].aga+=hg;
+          }
+          const leagueHome=homeGoals/train.length,leagueAway=awayGoals/train.length;
+          if(!(leagueHome>0&&leagueAway>0)){skipped+=batch.length;i=batchEnd;continue;}
+          const fitted=fitDixonColes(train,leagueHome,leagueAway,180);
+          for(const fixture of batch){
+            const hs=stats[String(fixture.home_team_id)],as=stats[String(fixture.away_team_id)];
+            if(!hs?.hp||!as?.ap){skipped++;continue;}
+            const lambdaH=Math.exp(fitted.mu+fitted.homeAdv+fitted.attack[String(fixture.home_team_id)]-fitted.defence[String(fixture.away_team_id)]);
+            const lambdaA=Math.exp(fitted.mu+fitted.attack[String(fixture.away_team_id)]-fitted.defence[String(fixture.home_team_id)]);
+            if(!validExpectedGoals(lambdaH,lambdaA)){skipped++;continue;}
+            const grid=scoreMatrix(lambdaH,lambdaA,fitted.rho,true),probs=probabilities(grid);
+            const actualH=Number(fixture.home_score),actualA=Number(fixture.away_score),actual=actualH>actualA?0:actualH===actualA?1:2;
+            const outcomes=[probs.home,probs.draw,probs.away],predicted=outcomes.indexOf(Math.max(...outcomes));
+            recordCalibration(calibration,outcomes,actual);
+            if(predicted===actual)correct++;
+            brierSum+=outcomes.reduce((sum,p,j)=>sum+(p-(j===actual?1:0))**2,0);
+            logLossSum-=Math.log(Math.max(1e-12,outcomes[actual]));
+            goalMaeSum+=meanGoalError(grid,actualH,actualA);
+            rhoSum+=fitted.rho;rhoMin=Math.min(rhoMin,fitted.rho);rhoMax=Math.max(rhoMax,fitted.rho);rhoAbsSum+=Math.abs(fitted.rho);
+            const baseGrid=scoreMatrix(leagueHome,leagueAway,0,false),baseProb=probabilities(baseGrid),baseOutcomes=[baseProb.home,baseProb.draw,baseProb.away];
+            recordCalibration(baselineCalibration,baseOutcomes,actual);
+            if(baseOutcomes.indexOf(Math.max(...baseOutcomes))===actual)baseCorrect++;
+            baseBrier+=baseOutcomes.reduce((sum,p,j)=>sum+(p-(j===actual?1:0))**2,0);
+            baseLogLoss-=Math.log(Math.max(1e-12,baseOutcomes[actual]));
+            baseGoalMae+=meanGoalError(baseGrid,actualH,actualA);
+            const shrinkRate=(rate:number,league:number,count:number)=>league+(count/(count+5))*(rate-league);
+            const originalH=shrinkRate(hs.hgf/hs.hp,leagueHome,hs.hp)*shrinkRate(as.aga/as.ap,leagueHome,as.ap)/leagueHome;
+            const originalA=shrinkRate(as.agf/as.ap,leagueAway,as.ap)*shrinkRate(hs.hga/hs.hp,leagueAway,hs.hp)/leagueAway;
+            const originalGrid=scoreMatrix(originalH,originalA,0,false),originalProb=probabilities(originalGrid),originalOutcomes=[originalProb.home,originalProb.draw,originalProb.away];
+            recordCalibration(originalCalibration,originalOutcomes,actual);
+            if(originalOutcomes.indexOf(Math.max(...originalOutcomes))===actual)originalCorrect++;
+            originalBrier+=originalOutcomes.reduce((sum,p,j)=>sum+(p-(j===actual?1:0))**2,0);
+            originalLogLoss-=Math.log(Math.max(1e-12,originalOutcomes[actual]));
+            originalGoalMae+=meanGoalError(originalGrid,actualH,actualA);
+            const teamH=(hs.hgf+2*leagueHome)/(hs.hp+2)*(as.aga+2*leagueHome)/(as.ap+2)/leagueHome;
+            const teamA=(as.agf+2*leagueAway)/(as.ap+2)*(hs.hga+2*leagueAway)/(hs.hp+2)/leagueAway;
+            const teamGrid=scoreMatrix(teamH,teamA,0,false),teamProb=probabilities(teamGrid),teamOutcomes=[teamProb.home,teamProb.draw,teamProb.away];
+            recordCalibration(teamBaselineCalibration,teamOutcomes,actual);
+            if(teamOutcomes.indexOf(Math.max(...teamOutcomes))===actual)teamBaseCorrect++;
+            teamBaseBrier+=teamOutcomes.reduce((sum,p,j)=>sum+(p-(j===actual?1:0))**2,0);
+            teamBaseLogLoss-=Math.log(Math.max(1e-12,teamOutcomes[actual]));
+            teamBaseGoalMae+=meanGoalError(teamGrid,actualH,actualA);
+            tested++;
+            const date=String(fixture.kickoff_at||"");
+            if(!testFrom||Date.parse(date)<Date.parse(testFrom))testFrom=date;
+            if(!testTo||Date.parse(date)>Date.parse(testTo))testTo=date;
+          }
+          i=batchEnd;
         }
-        const leagueHome=homeGoals/train.length,leagueAway=awayGoals/train.length;
-        if(!(leagueHome>0&&leagueAway>0)){skipped+=batch.length;i=batchEnd;continue;}
-        const fitted=fitDixonColes(train,leagueHome,leagueAway,180);
-        const fittedRho=fitted.rho;
-        for(const fixture of batch){
-          const hs=stats[String(fixture.home_team_id)],as=stats[String(fixture.away_team_id)];
-          if(!hs?.hp||!as?.ap){skipped++;continue;}
-          const lambdaH=Math.exp(fitted.mu+fitted.homeAdv+fitted.attack[String(fixture.home_team_id)]-fitted.defence[String(fixture.away_team_id)]);
-          const lambdaA=Math.exp(fitted.mu+fitted.attack[String(fixture.away_team_id)]-fitted.defence[String(fixture.home_team_id)]);
-          if(!Number.isFinite(lambdaH)||!Number.isFinite(lambdaA)||lambdaH<=0||lambdaA<=0){skipped++;continue;}
-          const grid=scoreMatrix(lambdaH,lambdaA,fittedRho,true);
-          const probs=probabilities(grid);
-          const actualH=Number(fixture.home_score),actualA=Number(fixture.away_score);
-          const actual=actualH>actualA?0:actualH===actualA?1:2;
-          const actualOver25=actualH+actualA>=3;
-          recordOver25("dc",grid,actualOver25);
-          const outcomes=[probs.home,probs.draw,probs.away];
-          const predicted=outcomes.indexOf(Math.max(...outcomes));
-          recordCalibration(calibration,outcomes,actual);
-          if(predicted===actual)correct++;
-          brierSum+=outcomes.reduce((sum,p,j)=>sum+(p-(j===actual?1:0))**2,0);
-          logLossSum-=Math.log(Math.max(1e-12,outcomes[actual]));
-          let total=0,eh=0,ea=0;
-          grid.forEach((row,h)=>row.forEach((p,a)=>{total+=p;eh+=h*p;ea+=a*p;}));
-          goalMaeSum+=(Math.abs(eh/total-actualH)+Math.abs(ea/total-actualA))/2;
-          rhoSum+=fittedRho;rhoMin=Math.min(rhoMin,fittedRho);rhoMax=Math.max(rhoMax,fittedRho);rhoAbsSum+=Math.abs(fittedRho);
-          const baseGrid=scoreMatrix(leagueHome,leagueAway,0,false);
-          const baseProb=probabilities(baseGrid);
-          const baseOutcomes=[baseProb.home,baseProb.draw,baseProb.away];
-          recordOver25("league",baseGrid,actualOver25);
-          recordCalibration(baselineCalibration,baseOutcomes,actual);
-          if(baseOutcomes.indexOf(Math.max(...baseOutcomes))===actual)baseCorrect++;
-          baseBrier+=baseOutcomes.reduce((sum,p,j)=>sum+(p-(j===actual?1:0))**2,0);
-          baseLogLoss-=Math.log(Math.max(1e-12,baseOutcomes[actual]));
-          let baseTotal=0,baseEh=0,baseEa=0;
-          baseGrid.forEach((row,h)=>row.forEach((p,a)=>{baseTotal+=p;baseEh+=h*p;baseEa+=a*p;}));
-          baseGoalMae+=(Math.abs(baseEh/baseTotal-actualH)+Math.abs(baseEa/baseTotal-actualA))/2;
-          // Original Football model: independently shrink each team rate toward
-          // its league home/away rate using a five-match prior.
-          const shrinkRate=(rate:number,league:number,n:number)=>league+(n/(n+5))*(rate-league);
-          const originalHomeAttack=shrinkRate(hs.hgf/hs.hp,leagueHome,hs.hp);
-          const originalAwayDefence=shrinkRate(as.aga/as.ap,leagueHome,as.ap);
-          const originalAwayAttack=shrinkRate(as.agf/as.ap,leagueAway,as.ap);
-          const originalHomeDefence=shrinkRate(hs.hga/hs.hp,leagueAway,hs.hp);
-          const originalH=originalHomeAttack*originalAwayDefence/leagueHome;
-          const originalA=originalAwayAttack*originalHomeDefence/leagueAway;
-          const originalGrid=scoreMatrix(originalH,originalA,0,false);
-          const originalProb=probabilities(originalGrid);
-          const originalOutcomes=[originalProb.home,originalProb.draw,originalProb.away];
-          recordCalibration(originalCalibration,originalOutcomes,actual);
-          if(originalOutcomes.indexOf(Math.max(...originalOutcomes))===actual)originalCorrect++;
-          originalBrier+=originalOutcomes.reduce((sum,p,j)=>sum+(p-(j===actual?1:0))**2,0);
-          originalLogLoss-=Math.log(Math.max(1e-12,originalOutcomes[actual]));
-          let originalTotal=0,originalEh=0,originalEa=0;
-          originalGrid.forEach((row,h)=>row.forEach((p,a)=>{originalTotal+=p;originalEh+=h*p;originalEa+=a*p;}));
-          originalGoalMae+=(Math.abs(originalEh/originalTotal-actualH)+Math.abs(originalEa/originalTotal-actualA))/2;
-          // Stronger independent-Poisson benchmark: team home/away rates shrunk
-          // toward league scoring averages with two prior matches.
-          const teamHomeAttack=(hs.hgf+2*leagueHome)/(hs.hp+2);
-          const teamAwayDefence=(as.aga+2*leagueHome)/(as.ap+2);
-          const teamAwayAttack=(as.agf+2*leagueAway)/(as.ap+2);
-          const teamHomeDefence=(hs.hga+2*leagueAway)/(hs.hp+2);
-          const teamBaseH=teamHomeAttack*teamAwayDefence/leagueHome;
-          const teamBaseA=teamAwayAttack*teamHomeDefence/leagueAway;
-          const teamBaseGrid=scoreMatrix(teamBaseH,teamBaseA,0,false);
-          const teamBaseProb=probabilities(teamBaseGrid);
-          const teamBaseOutcomes=[teamBaseProb.home,teamBaseProb.draw,teamBaseProb.away];
-          recordOver25("team",teamBaseGrid,actualOver25);
-          recordCalibration(teamBaselineCalibration,teamBaseOutcomes,actual);
-          if(teamBaseOutcomes.indexOf(Math.max(...teamBaseOutcomes))===actual)teamBaseCorrect++;
-          teamBaseBrier+=teamBaseOutcomes.reduce((sum,p,j)=>sum+(p-(j===actual?1:0))**2,0);
-          teamBaseLogLoss-=Math.log(Math.max(1e-12,teamBaseOutcomes[actual]));
-          let teamBaseTotal=0,teamBaseEh=0,teamBaseEa=0;
-          teamBaseGrid.forEach((row,h)=>row.forEach((p,a)=>{teamBaseTotal+=p;teamBaseEh+=h*p;teamBaseEa+=a*p;}));
-          teamBaseGoalMae+=(Math.abs(teamBaseEh/teamBaseTotal-actualH)+Math.abs(teamBaseEa/teamBaseTotal-actualA))/2;
-          tested++;
-        }
-        i=batchEnd;
       }
-      if(!tested)throw new Error("No test matches could be evaluated. Teams need prior home and away records, and league scoring averages must be positive.");
+      if(!tested)throw new Error("No test matches could be evaluated. Competitions need at least 31 completed matches and teams need prior home and away records.");
       const toBins=(values:typeof calibration)=>values.map((b,i)=>({lower:i/10,upper:(i+1)/10,count:b.count,meanConfidence:b.count?b.confidence/b.count:0,observedAccuracy:b.count?b.correct/b.count:0}));
-      const ece=(bins:ReturnType<typeof toBins>)=>bins.reduce((sum,b)=>sum+(b.count/tested)*Math.abs(b.meanConfidence-b.observedAccuracy),0);
       const calibrationBins=toBins(calibration),baselineCalibrationBins=toBins(baselineCalibration),teamBaselineCalibrationBins=toBins(teamBaselineCalibration),originalCalibrationBins=toBins(originalCalibration);
-      const calibrationEce=ece(calibrationBins),baselineCalibrationEce=ece(baselineCalibrationBins),teamBaselineCalibrationEce=ece(teamBaselineCalibrationBins),originalCalibrationEce=ece(originalCalibrationBins);
-      setBacktestResult({tested,skipped,trainingStart:testStart,trainingEnd:finished.length-1,accuracy:correct/tested,brier:brierSum/tested,logLoss:logLossSum/tested,goalMae:goalMaeSum/tested,rho:rhoSum/tested,rhoMin,rhoMax,rhoMeanAbs:rhoAbsSum/tested,baselineAccuracy:baseCorrect/tested,baselineBrier:baseBrier/tested,baselineLogLoss:baseLogLoss/tested,baselineGoalMae:baseGoalMae/tested,teamBaselineAccuracy:teamBaseCorrect/tested,teamBaselineBrier:teamBaseBrier/tested,teamBaselineLogLoss:teamBaseLogLoss/tested,teamBaselineGoalMae:teamBaseGoalMae/tested,originalAccuracy:originalCorrect/tested,originalBrier:originalBrier/tested,originalLogLoss:originalLogLoss/tested,originalGoalMae:originalGoalMae/tested,halfLifeDays:180,testFrom:String(finished[testStart]?.kickoff_at||""),testTo:String(finished[finished.length-1]?.kickoff_at||""),calibrationBins,calibrationEce,baselineCalibrationBins,baselineCalibrationEce,teamBaselineCalibrationBins,teamBaselineCalibrationEce,originalCalibrationBins,originalCalibrationEce,ou25});
-    } catch(e) {setBacktestError(e instanceof Error?e.message:"Backtest failed.");}
+      const ece=(bins:ReturnType<typeof toBins>)=>bins.reduce((sum,b)=>sum+(b.count/tested)*Math.abs(b.meanConfidence-b.observedAccuracy),0);
+      const emptyClass={overCorrect:0,overCount:0,underCorrect:0,underCount:0,correct:0,overBrier:0,overLogLoss:0,overProbabilitySum:0};
+      const ou25={dc:{...emptyClass},league:{...emptyClass},team:{...emptyClass}};
+      setBacktestResult({tested,skipped,trainingStart,trainingEnd,accuracy:correct/tested,brier:brierSum/tested,logLoss:logLossSum/tested,goalMae:goalMaeSum/tested,rho:rhoSum/tested,rhoMin:Number.isFinite(rhoMin)?rhoMin:0,rhoMax:Number.isFinite(rhoMax)?rhoMax:0,rhoMeanAbs:rhoAbsSum/tested,baselineAccuracy:baseCorrect/tested,baselineBrier:baseBrier/tested,baselineLogLoss:baseLogLoss/tested,baselineGoalMae:baseGoalMae/tested,teamBaselineAccuracy:teamBaseCorrect/tested,teamBaselineBrier:teamBaseBrier/tested,teamBaselineLogLoss:teamBaseLogLoss/tested,teamBaselineGoalMae:teamBaseGoalMae/tested,originalAccuracy:originalCorrect/tested,originalBrier:originalBrier/tested,originalLogLoss:originalLogLoss/tested,originalGoalMae:originalGoalMae/tested,halfLifeDays:180,testFrom,testTo,calibrationBins,calibrationEce:ece(calibrationBins),baselineCalibrationBins,baselineCalibrationEce:ece(baselineCalibrationBins),teamBaselineCalibrationBins,teamBaselineCalibrationEce:ece(teamBaselineCalibrationBins),originalCalibrationBins,originalCalibrationEce:ece(originalCalibrationBins),ou25});
+    } catch(e) {setBacktestError(e instanceof Error?e.message:"Full-season backtest failed.");}
     finally {setBacktestBusy(false);}
   };
 
@@ -523,10 +501,10 @@ export default function Home() {
         </div>
         <div className="card span12">
           <div className="cardhead"><h2>Chronological model backtest</h2><span className="pill">Out-of-sample</span></div>
-          <p className="small">Tests the team home/away Dixon–Coles calculator against later completed matches in {modelLeagueName}. Each forecast uses only matches played before that fixture. Attack, defence, home advantage and ρ are jointly fitted using earlier results only. The comparison includes a league-average baseline and a separate team home/away Poisson baseline with two-match shrinkage; future results are not used.</p>
-          <button className="matchopen" onClick={runChronologicalBacktest} disabled={backtestBusy||!modelLeagueId}>{backtestBusy?"Running chronological test…":"Run chronological backtest"}</button>
+          <p className="small">Tests every competition with completed 2026/27 results. Each competition is fitted separately, and every forecast uses only earlier results from that same competition. Matches on the same UTC date are kept together to prevent same-day leakage.</p>
+          <button className="matchopen" onClick={runChronologicalBacktest} disabled={backtestBusy}>{backtestBusy?"Running full-season test…":"Run all-competitions chronological backtest"}</button>
           {backtestError&&<div className="notice error" role="alert">{backtestError}</div>}
-          {backtestResult&&<><div className="stats backtest-stats"><Stat value={backtestResult.tested.toLocaleString()} label="Test matches"/><Stat value={pct(backtestResult.accuracy)} label="1X2 accuracy"/><Stat value={backtestResult.brier.toFixed(3)} label="Mean 1X2 Brier score"/><Stat value={backtestResult.logLoss.toFixed(3)} label="Mean 1X2 log loss"/><Stat value={backtestResult.goalMae.toFixed(3)} label="Mean goals MAE"/><Stat value={backtestResult.rho.toFixed(3)} label="Mean fitted ρ"/><Stat value={backtestResult.rhoMin.toFixed(3)} label="Minimum fitted ρ"/><Stat value={backtestResult.rhoMax.toFixed(3)} label="Maximum fitted ρ"/><Stat value={backtestResult.rhoMeanAbs.toFixed(3)} label="Mean absolute ρ"/><Stat value={backtestResult.skipped.toLocaleString()} label="Skipped matches"/></div><h3 className="result-heading">League-average Poisson baseline · same test matches</h3><div className="stats backtest-stats"><Stat value={pct(backtestResult.baselineAccuracy)} label="League baseline 1X2 accuracy"/><Stat value={backtestResult.baselineBrier.toFixed(3)} label="League baseline Brier"/><Stat value={backtestResult.baselineLogLoss.toFixed(3)} label="League baseline log loss"/><Stat value={backtestResult.baselineGoalMae.toFixed(3)} label="League baseline goals MAE"/></div><h3 className="result-heading">Original Football model · five-match shrinkage</h3><div className="stats backtest-stats"><Stat value={pct(backtestResult.originalAccuracy)} label="Original model 1X2 accuracy"/><Stat value={backtestResult.originalBrier.toFixed(3)} label="Original model Brier"/><Stat value={backtestResult.originalLogLoss.toFixed(3)} label="Original model log loss"/><Stat value={backtestResult.originalGoalMae.toFixed(3)} label="Original model goals MAE"/></div><h3 className="result-heading">Team home/away Poisson baseline · two-match shrinkage</h3><div className="stats backtest-stats"><Stat value={pct(backtestResult.teamBaselineAccuracy)} label="Team baseline 1X2 accuracy"/><Stat value={backtestResult.teamBaselineBrier.toFixed(3)} label="Team baseline Brier"/><Stat value={backtestResult.teamBaselineLogLoss.toFixed(3)} label="Team baseline log loss"/><Stat value={backtestResult.teamBaselineGoalMae.toFixed(3)} label="Team baseline goals MAE"/></div><h3 className="result-heading">Over 2.5 / Under 2.5 accuracy · all three models</h3><p className="small">Over 2.5 means at least 3 total goals. Under 2.5 means 0, 1 or 2 total goals. Class accuracy is recall within matches that actually finished in that category; overall accuracy is the share of all test matches classified correctly. The 50% probability threshold is fixed for classification. Balanced accuracy is the mean of Over and Under recall. Brier and log loss score the predicted Over probability across all test matches; lower is better. These probability scores reveal whether an always-Over classifier is actually informative.</p><div className="tablewrap"><table><thead><tr><th>Model</th><th className="num">Over 2.5 accuracy</th><th className="num">Under 2.5 accuracy</th><th className="num">Overall accuracy</th><th className="num">Balanced accuracy</th><th className="num">Over Brier ↓</th><th className="num">Over log loss ↓</th><th className="num">Mean predicted Over</th></tr></thead><tbody>{[{name:"Dixon–Coles",m:backtestResult.ou25.dc},{name:"League-average Poisson",m:backtestResult.ou25.league},{name:"Team home/away Poisson",m:backtestResult.ou25.team}].map(x=><tr key={x.name}><td>{x.name}</td><td className="num">{x.m.overCount?pct(x.m.overCorrect/x.m.overCount):"—"}</td><td className="num">{x.m.underCount?pct(x.m.underCorrect/x.m.underCount):"—"}</td><td className="num">{pct(x.m.correct/backtestResult.tested)}</td><td className="num">{x.m.overCount&&x.m.underCount?pct((x.m.overCorrect/x.m.overCount+x.m.underCorrect/x.m.underCount)/2):"—"}</td><td className="num">{(x.m.overCount+x.m.underCount)?(x.m.overBrier/(x.m.overCount+x.m.underCount)).toFixed(3):"—"}</td><td className="num">{(x.m.overCount+x.m.underCount)?(x.m.overLogLoss/(x.m.overCount+x.m.underCount)).toFixed(3):"—"}</td><td className="num">{(x.m.overCount+x.m.underCount)?pct(x.m.overProbabilitySum/(x.m.overCount+x.m.underCount)):"—"}</td></tr>)}</tbody></table></div><h3 className="result-heading">Confidence calibration · all four models</h3><p className="small">Predicted confidence is the largest of the three 1X2 probabilities. Observed accuracy is the share of correct outcomes within that confidence range. ECE is the count-weighted absolute gap; lower is better. All models use the same test matches. Empty ranges have no observations.</p><div className="stats"><Stat value={backtestResult.calibrationEce.toFixed(3)} label="Dixon–Coles ECE ↓"/><Stat value={backtestResult.baselineCalibrationEce.toFixed(3)} label="League Poisson ECE ↓"/><Stat value={backtestResult.teamBaselineCalibrationEce.toFixed(3)} label="Team Poisson ECE ↓"/><Stat value={backtestResult.originalCalibrationEce.toFixed(3)} label="Original model ECE ↓"/></div>{[{name:"Dixon–Coles",bins:backtestResult.calibrationBins},{name:"League-average Poisson",bins:backtestResult.baselineCalibrationBins},{name:"Team home/away Poisson",bins:backtestResult.teamBaselineCalibrationBins},{name:"Original Football model",bins:backtestResult.originalCalibrationBins}].map(model=><div key={model.name}><h4 className="result-heading">{model.name}</h4><div className="tablewrap"><table><thead><tr><th>Confidence range</th><th className="num">Matches</th><th className="num">Mean confidence</th><th className="num">Observed accuracy</th></tr></thead><tbody>{model.bins.map((b,i)=><tr key={i}><td>{Math.round(b.lower*100)}–{Math.round(b.upper*100)}%</td><td className="num">{b.count}</td><td className="num">{b.count?pct(b.meanConfidence):"—"}</td><td className="num">{b.count?pct(b.observedAccuracy):"—"}</td></tr>)}</tbody></table></div></div>)}<p className="small">Chronological test window: {escDate(backtestResult.testFrom)} to {escDate(backtestResult.testTo)}. Training starts with {backtestResult.trainingStart} earlier results and expands by kickoff batch. The Dixon–Coles fit uses exponential time-decay weighting (180-day half-life), jointly fitted attack/defence strengths, home advantage and constrained ρ. Minimum, maximum and mean absolute ρ help distinguish a genuinely near-zero correction from positive/negative cancellation. Baseline and model use exactly the same test fixtures. Calibration is measured out-of-sample only; do not tune calibration on this test window. Lower Brier, log loss, goal MAE, Over-probability scores and calibration ECE are better; higher accuracy is better.</p></>}
+          {backtestResult&&<><div className="stats backtest-stats"><Stat value={backtestResult.tested.toLocaleString()} label="Test matches"/><Stat value={pct(backtestResult.accuracy)} label="1X2 accuracy"/><Stat value={backtestResult.brier.toFixed(3)} label="Mean 1X2 Brier score"/><Stat value={backtestResult.logLoss.toFixed(3)} label="Mean 1X2 log loss"/><Stat value={backtestResult.goalMae.toFixed(3)} label="Mean goals MAE"/><Stat value={backtestResult.rho.toFixed(3)} label="Mean fitted ρ"/><Stat value={backtestResult.rhoMin.toFixed(3)} label="Minimum fitted ρ"/><Stat value={backtestResult.rhoMax.toFixed(3)} label="Maximum fitted ρ"/><Stat value={backtestResult.rhoMeanAbs.toFixed(3)} label="Mean absolute ρ"/><Stat value={backtestResult.skipped.toLocaleString()} label="Skipped matches"/></div><h3 className="result-heading">League-average Poisson baseline · same test matches</h3><div className="stats backtest-stats"><Stat value={pct(backtestResult.baselineAccuracy)} label="League baseline 1X2 accuracy"/><Stat value={backtestResult.baselineBrier.toFixed(3)} label="League baseline Brier"/><Stat value={backtestResult.baselineLogLoss.toFixed(3)} label="League baseline log loss"/><Stat value={backtestResult.baselineGoalMae.toFixed(3)} label="League baseline goals MAE"/></div><h3 className="result-heading">Original Football model · five-match shrinkage</h3><div className="stats backtest-stats"><Stat value={pct(backtestResult.originalAccuracy)} label="Original model 1X2 accuracy"/><Stat value={backtestResult.originalBrier.toFixed(3)} label="Original model Brier"/><Stat value={backtestResult.originalLogLoss.toFixed(3)} label="Original model log loss"/><Stat value={backtestResult.originalGoalMae.toFixed(3)} label="Original model goals MAE"/></div><h3 className="result-heading">Team home/away Poisson baseline · two-match shrinkage</h3><div className="stats backtest-stats"><Stat value={pct(backtestResult.teamBaselineAccuracy)} label="Team baseline 1X2 accuracy"/><Stat value={backtestResult.teamBaselineBrier.toFixed(3)} label="Team baseline Brier"/><Stat value={backtestResult.teamBaselineLogLoss.toFixed(3)} label="Team baseline log loss"/><Stat value={backtestResult.teamBaselineGoalMae.toFixed(3)} label="Team baseline goals MAE"/></div><h3 className="result-heading">Over 2.5 / Under 2.5 accuracy · all three models</h3><p className="small">Over 2.5 means at least 3 total goals. Under 2.5 means 0, 1 or 2 total goals. Class accuracy is recall within matches that actually finished in that category; overall accuracy is the share of all test matches classified correctly. The 50% probability threshold is fixed for classification. Balanced accuracy is the mean of Over and Under recall. Brier and log loss score the predicted Over probability across all test matches; lower is better. These probability scores reveal whether an always-Over classifier is actually informative.</p><div className="tablewrap"><table><thead><tr><th>Model</th><th className="num">Over 2.5 accuracy</th><th className="num">Under 2.5 accuracy</th><th className="num">Overall accuracy</th><th className="num">Balanced accuracy</th><th className="num">Over Brier ↓</th><th className="num">Over log loss ↓</th><th className="num">Mean predicted Over</th></tr></thead><tbody>{[{name:"Dixon–Coles",m:backtestResult.ou25.dc},{name:"League-average Poisson",m:backtestResult.ou25.league},{name:"Team home/away Poisson",m:backtestResult.ou25.team}].map(x=><tr key={x.name}><td>{x.name}</td><td className="num">{x.m.overCount?pct(x.m.overCorrect/x.m.overCount):"—"}</td><td className="num">{x.m.underCount?pct(x.m.underCorrect/x.m.underCount):"—"}</td><td className="num">{pct(x.m.correct/backtestResult.tested)}</td><td className="num">{x.m.overCount&&x.m.underCount?pct((x.m.overCorrect/x.m.overCount+x.m.underCorrect/x.m.underCount)/2):"—"}</td><td className="num">{(x.m.overCount+x.m.underCount)?(x.m.overBrier/(x.m.overCount+x.m.underCount)).toFixed(3):"—"}</td><td className="num">{(x.m.overCount+x.m.underCount)?(x.m.overLogLoss/(x.m.overCount+x.m.underCount)).toFixed(3):"—"}</td><td className="num">{(x.m.overCount+x.m.underCount)?pct(x.m.overProbabilitySum/(x.m.overCount+x.m.underCount)):"—"}</td></tr>)}</tbody></table></div><h3 className="result-heading">Confidence calibration · all four models</h3><p className="small">Predicted confidence is the largest of the three 1X2 probabilities. Observed accuracy is the share of correct outcomes within that confidence range. ECE is the count-weighted absolute gap; lower is better. All models use the same test matches. Empty ranges have no observations.</p><div className="stats"><Stat value={backtestResult.calibrationEce.toFixed(3)} label="Dixon–Coles ECE ↓"/><Stat value={backtestResult.baselineCalibrationEce.toFixed(3)} label="League Poisson ECE ↓"/><Stat value={backtestResult.teamBaselineCalibrationEce.toFixed(3)} label="Team Poisson ECE ↓"/><Stat value={backtestResult.originalCalibrationEce.toFixed(3)} label="Original model ECE ↓"/></div>{[{name:"Dixon–Coles",bins:backtestResult.calibrationBins},{name:"League-average Poisson",bins:backtestResult.baselineCalibrationBins},{name:"Team home/away Poisson",bins:backtestResult.teamBaselineCalibrationBins},{name:"Original Football model",bins:backtestResult.originalCalibrationBins}].map(model=><div key={model.name}><h4 className="result-heading">{model.name}</h4><div className="tablewrap"><table><thead><tr><th>Confidence range</th><th className="num">Matches</th><th className="num">Mean confidence</th><th className="num">Observed accuracy</th></tr></thead><tbody>{model.bins.map((b,i)=><tr key={i}><td>{Math.round(b.lower*100)}–{Math.round(b.upper*100)}%</td><td className="num">{b.count}</td><td className="num">{b.count?pct(b.meanConfidence):"—"}</td><td className="num">{b.count?pct(b.observedAccuracy):"—"}</td></tr>)}</tbody></table></div></div>)}<p className="small">Full-season chronological test window across eligible competitions: {escDate(backtestResult.testFrom)} to {escDate(backtestResult.testTo)}. Each competition starts testing after its first 30 completed results and expands its training history by kickoff-date batch. The Dixon–Coles fit uses exponential time-decay weighting (180-day half-life), jointly fitted attack/defence strengths, home advantage and constrained ρ. Minimum, maximum and mean absolute ρ help distinguish a genuinely near-zero correction from positive/negative cancellation. Baseline and model use exactly the same test fixtures. Calibration is measured out-of-sample only; do not tune calibration on this test window. Lower Brier, log loss, goal MAE, Over-probability scores and calibration ECE are better; higher accuracy is better.</p></>}
           <p className="small muted">This is a validation report, not a guarantee of future performance. If the season has too few completed fixtures, the test will report insufficient data rather than invent a score.</p>
         </div>
         <div className="card span12"><h2>Model notes</h2><p className="muted">The league home/away scoring averages form the baseline. Team attack and defence use the matching home/away splits. Dixon–Coles adjusts low scores (0–0, 0–1, 1–0, 1–1) with ρ. Results are educational estimates, not guarantees; ρ needs historical calibration and validation.</p></div>
