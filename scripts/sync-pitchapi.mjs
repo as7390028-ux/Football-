@@ -174,7 +174,7 @@ function deduplicateMatches(input, label, ignoreKickoffDate = false) {
   return [...chosen.values()];
 }
 
-async function removeStoredDuplicates(competitionId, season, ignoreKickoffDate = false) {
+async function removeStoredDuplicates(competitionId, season) {
   const query = (attribute, value) => JSON.stringify({ method: "equal", attribute, values: [value] });
   const stored = [];
   let offset = 0;
@@ -190,25 +190,49 @@ async function removeStoredDuplicates(competitionId, season, ignoreKickoffDate =
     if (batch.length < 100 || stored.length >= Number(page.total || 0)) break;
     offset += batch.length;
   }
-  const groups = new Map();
-  for (const row of stored) {
-    const key = fixtureKey(row, ignoreKickoffDate);
-    if (!key) continue;
-    if (!groups.has(key)) groups.set(key, []);
-    groups.get(key).push(row);
-  }
-  let removed = 0;
-  for (const group of groups.values()) {
-    if (group.length < 2) continue;
-    group.sort((a, b) => matchQuality(b) - matchQuality(a));
-    for (const duplicate of group.slice(1)) {
-      await request(`${APPWRITE_ENDPOINT}${tablePath("matches")}/rows/${encodeURIComponent(duplicate.$id)}`, appwriteHeaders, { method: "DELETE" }, "Delete duplicate stored match");
-      removed += 1;
-    }
-  }
-  console.log(`${competitionId}: removed ${removed} duplicate rows from Appwrite matches.`);
-}
 
+  // A club can play at most one match in a competition on a calendar day.
+  // Resolve duplicate pairings and same-team/same-day conflicts together.
+  const sorted = [...stored].sort((a, b) =>
+    matchQuality(b) - matchQuality(a) || kickoffTimestamp(a) - kickoffTimestamp(b)
+  );
+  const kept = [];
+  const usedTeamDays = new Set();
+  const usedPairDays = new Set();
+  const rejected = [];
+  for (const row of sorted) {
+    const home = String(row.home_team_id || "").replace(/^[^_]+_/, "");
+    const away = String(row.away_team_id || "").replace(/^[^_]+_/, "");
+    const kickoff = row.kickoff_at || row.time_utc || row.date;
+    const timestamp = kickoff ? new Date(kickoff).getTime() : NaN;
+    if (!home || !away || !Number.isFinite(timestamp)) {
+      kept.push(row);
+      continue;
+    }
+    const day = new Date(timestamp).toISOString().slice(0, 10);
+    const pairDay = `${home}|${away}|${day}`;
+    const homeDay = `${home}|${day}`;
+    const awayDay = `${away}|${day}`;
+    if (usedPairDays.has(pairDay) || usedTeamDays.has(homeDay) || usedTeamDays.has(awayDay)) {
+      rejected.push(row);
+      continue;
+    }
+    kept.push(row);
+    usedPairDays.add(pairDay);
+    usedTeamDays.add(homeDay);
+    usedTeamDays.add(awayDay);
+  }
+
+  for (const duplicate of rejected) {
+    await request(
+      `${APPWRITE_ENDPOINT}${tablePath("matches")}/rows/${encodeURIComponent(duplicate.$id)}`,
+      appwriteHeaders,
+      { method: "DELETE" },
+      "Delete duplicate or same-team same-day match"
+    );
+  }
+  console.log(`${competitionId}: removed ${rejected.length} duplicate/conflicting rows from Appwrite matches; ${kept.length} retained.`);
+}
 async function setPublicRead(table) {
   await request(`${APPWRITE_ENDPOINT}${tablePath(table)}`, appwriteHeaders, {
     method: "PUT",
@@ -368,11 +392,7 @@ async function main() {
     // Clean up pre-existing duplicate rows for every competition.
     // Most leagues distinguish the two home/away legs by kickoff date;
     // Saudi and Turkish single-round pairings are unique by ordered teams.
-    await removeStoredDuplicates(
-      league.id,
-      season,
-      ["super-lig", "saudi-pro-league"].includes(target.key)
-    );
+    await removeStoredDuplicates(league.id, season);
     console.log(`${league.name} (${season}): ${uniqueMatches.length} unique fixtures/results from ${matches.length} provider records, ${teamsSeen.size} teams.`);
   }
 
