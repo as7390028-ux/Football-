@@ -13,8 +13,7 @@ const query = (method: string, attribute: string, values: unknown[]) => JSON.str
 const n = (v: unknown) => Number.isFinite(Number(v)) ? Number(v) : 0;
 const fmt = (v: unknown) => v === null || v === undefined || v === "" ? "—" : String(v);
 const escDate = (v: unknown) => v ? new Date(String(v)).toLocaleString() : "—";
-function dedupeFixtureRows(rows: Row[], competitionCode = ""): Row[] {
-  const stablePair = /saudi|super-lig|turkish/i.test(competitionCode);
+function dedupeFixtureRows(rows: Row[]): Row[] {
   const selected = new Map<string, Row>();
   const quality = (m: Row) => {
     const scored = m.home_score !== null && m.home_score !== undefined && m.away_score !== null && m.away_score !== undefined;
@@ -24,10 +23,10 @@ function dedupeFixtureRows(rows: Row[], competitionCode = ""): Row[] {
   for (const row of rows) {
     const home = String(row.home_team_id || "");
     const away = String(row.away_team_id || "");
-    const dateValue = row.kickoff_at ? new Date(String(row.kickoff_at)) : null;
-    const date = dateValue && Number.isFinite(dateValue.getTime()) ? dateValue.toISOString().slice(0, 10) : "";
     if (!home || !away) continue;
-    const key = stablePair ? `${home}|${away}` : `${home}|${away}|${date}`;
+    // Each ordered home/away pairing occurs only once per league season.
+    // Ignore kickoff date so rescheduled duplicate rows collapse as well.
+    const key = `${home}|${away}`;
     const previous = selected.get(key);
     if (!previous || quality(row) > quality(previous)) selected.set(key, row);
   }
@@ -298,7 +297,7 @@ export default function Home() {
       if(requestId!==competitionRequestRef.current)return;
       setStandings(s.rows.sort((a,b)=>n(b.points)-n(a.points)||n(b.goal_difference)-n(a.goal_difference)||n(b.goals_for)-n(a.goals_for)));
       setTeams(t.rows); setTeamStats(ts.rows);
-      setMatches(dedupeFixtureRows(m.rows, competitions.find(c=>String(c.$id)===competitionId)?.code || competitions.find(c=>String(c.$id)===competitionId)?.name || "").sort((a,b)=>new Date(String(b.kickoff_at||0)).getTime()-new Date(String(a.kickoff_at||0)).getTime()));
+      setMatches(dedupeFixtureRows(m.rows).sort((a,b)=>new Date(String(b.kickoff_at||0)).getTime()-new Date(String(a.kickoff_at||0)).getTime()));
     } catch(e) { if(requestId===competitionRequestRef.current)setError(e instanceof Error?e.message:"Could not load competition data."); }
     finally { if(requestId===competitionRequestRef.current)setBusy(false); }
   },[]);
