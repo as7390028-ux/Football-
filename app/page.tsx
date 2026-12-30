@@ -261,7 +261,7 @@ export default function Home() {
     setBusy(true); setError("");
     try {
       const [s,t,ts,m] = await Promise.all([
-        fetchRows("standings",[query("equal","competition_id",[competitionId]),query("equal","season",[SEASON])]),
+        fetchRows("standings",[query("equal","competition_id",[competitionId])]),
         fetchRows("teams",[query("equal","competition_id",[competitionId]),query("equal","season",[SEASON])],true),
         fetchRows("team_season_stats",[query("equal","competition_id",[competitionId]),query("equal","season",[SEASON])],true),
         fetchRows("matches",[query("equal","season",[SEASON]),query("equal","competition_id",[competitionId])],true)
