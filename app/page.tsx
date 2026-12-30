@@ -238,6 +238,15 @@ export default function Home() {
   const calculatorRho=validExpectedGoals(modelLambdaHome,modelLambdaAway)?safeRho(modelLambdaHome,modelLambdaAway,calculatorMode==="teams"&&fittedCalculator?fittedCalculator.rho:n(rho)):n(rho);
   const validModel=calculatorMode==="manual"?(manualValid&&validExpectedGoals(modelLambdaHome,modelLambdaAway)):(Boolean(calculatorLeagueId)&&validExpectedGoals(modelLambdaHome,modelLambdaAway)&&homeTeamId!==awayTeamId&&Boolean(homeTeam)&&Boolean(awayTeam));
   const dcModel=validModel?probabilities(scoreMatrix(modelLambdaHome,modelLambdaAway,calculatorRho,true)):null;
+  // Original Football model: reliability-weighted attack/defence shrinkage toward league rates.
+  const priorMatches=5;
+  const shrink=(r:number,league:number,played:number)=>played>0?league+(played/(played+priorMatches))*(r-league):league;
+  const originalLambdaHome=calculatorMode==="manual"?(manualValid?manualValues[0]*manualValues[1]/manualValues[4]:0):(ha!==null&&ad!==null&&lh>0?shrink(ha,lh,n(homeTeam?.home_played))*shrink(ad,lh,n(awayTeam?.away_played))/lh:0);
+  const originalLambdaAway=calculatorMode==="manual"?(manualValid?manualValues[2]*manualValues[3]/manualValues[5]:0):(aa!==null&&hd!==null&&la>0?shrink(aa,la,n(awayTeam?.away_played))*shrink(hd,la,n(homeTeam?.home_played))/la:0);
+  const originalValid=validModel&&validExpectedGoals(originalLambdaHome,originalLambdaAway);
+  const originalGrid=originalValid?scoreMatrix(originalLambdaHome,originalLambdaAway,0,false):null;
+  const originalSummary=originalGrid?probabilities(originalGrid):null;
+  const totalGoalBands=originalGrid?Array.from({length:8},(_,total)=>originalGrid.reduce((sum,row,h)=>sum+row.reduce((v,p,a)=>v+(h+a===total?p:0),0),0)): [];
 
   const filteredMatches=useMemo(()=>{
     const term=matchSearch.trim().toLowerCase();
@@ -478,6 +487,20 @@ export default function Home() {
         <h3 className="result-heading">Both teams to score</h3><div className="prob-grid"><Probability label="BTTS Yes" value={dcModel!.bttsYes}/><Probability label="BTTS No" value={dcModel!.bttsNo}/></div>
         <h3 className="result-heading">Home team goals</h3><div className="prob-grid"><Probability label="Over 0.5" value={dcModel!.home05}/><Probability label="Under 0.5" value={dcModel!.homeUnder05}/><Probability label="Over 1.5" value={dcModel!.home15}/><Probability label="Under 1.5" value={dcModel!.homeUnder15}/></div>
         <h3 className="result-heading">Away team goals</h3><div className="prob-grid"><Probability label="Over 0.5" value={dcModel!.away05}/><Probability label="Under 0.5" value={dcModel!.awayUnder05}/><Probability label="Over 1.5" value={dcModel!.away15}/><Probability label="Under 1.5" value={dcModel!.awayUnder15}/></div></>}
+        </div>
+        <div className="card span12">
+          <div className="cardhead"><h2>Football original goal model</h2><span className="pill">Shrinkage-adjusted Poisson</span></div>
+          <p className="small">An independently designed model. It shrinks small-sample team attack and defence rates toward the selected league's home/away averages. Prior strength: 5 matches. Manual inputs are used directly.</p>
+          {originalValid&&originalSummary&&originalGrid?<>
+            <div className="lambda-grid"><div className="lambda"><span>Home expected goals</span><b>{originalLambdaHome.toFixed(3)}</b><small>Adjusted home attack × away defence ÷ league home rate</small></div><div className="lambda"><span>Away expected goals</span><b>{originalLambdaAway.toFixed(3)}</b><small>Adjusted away attack × home defence ÷ league away rate</small></div></div>
+            <div className="stats"><Stat value={(originalLambdaHome+originalLambdaAway).toFixed(3)} label="Expected total goals"/><Stat value={pct(originalSummary.home)} label="Home win probability"/><Stat value={pct(originalSummary.draw)} label="Draw probability"/><Stat value={pct(originalSummary.away)} label="Away win probability"/></div>
+            <h3 className="result-heading">Combined-goal probability distribution</h3>
+            <p className="small">Probability of exactly this many total goals. The final band combines 7 or more goals.</p>
+            <div className="prob-grid">{totalGoalBands.map((v,i)=><Probability key={i} label={i===7?"7+ goals":String(i)+" goals"} value={i===7?Math.max(0,1-totalGoalBands.slice(0,7).reduce((a,b)=>a+b,0)):v}/>)}</div>
+            <h3 className="result-heading">Most likely scorelines</h3>
+            <div className="prob-grid">{originalGrid.flatMap((row,h)=>row.map((p,a)=>({h,a,p}))).sort((a,b)=>b.p-a.p).slice(0,6).map(x=><Probability key={x.h+"-"+x.a} label={x.h+"–"+x.a} value={x.p}/>)}</div>
+          </>:<div className="notice">Select a competition and two different teams with valid data, or enter valid manual inputs above.</div>}
+          <p className="small">Formula: adjusted rate = league rate + [n/(n+5)] × (team rate − league rate). Expected goals = (adjusted attack × adjusted opposing defence) ÷ league scoring rate. This is a new heuristic, not a published standard. Its accuracy must be established through chronological out-of-sample testing.</p>
         </div>
         <div className="card span12">
           <div className="cardhead"><h2>Chronological model backtest</h2><span className="pill">Out-of-sample</span></div>
