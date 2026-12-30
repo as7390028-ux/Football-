@@ -14,23 +14,31 @@ const n = (v: unknown) => Number.isFinite(Number(v)) ? Number(v) : 0;
 const fmt = (v: unknown) => v === null || v === undefined || v === "" ? "—" : String(v);
 const escDate = (v: unknown) => v ? new Date(String(v)).toLocaleString() : "—";
 function dedupeFixtureRows(rows: Row[]): Row[] {
-  const selected = new Map<string, Row>();
   const quality = (m: Row) => {
     const scored = m.home_score !== null && m.home_score !== undefined && m.away_score !== null && m.away_score !== undefined;
     const finished = /finished|complete|full time|ft/i.test(String(m.status || ""));
-    return (scored ? 4 : 0) + (finished ? 2 : 0);
+    return (finished ? 4 : 0) + (scored ? 2 : 0);
   };
-  for (const row of rows) {
+  const sorted = [...rows].sort((a,b) => quality(b)-quality(a) || new Date(String(a.kickoff_at||0)).getTime()-new Date(String(b.kickoff_at||0)).getTime());
+  const kept: Row[] = [];
+  const usedTeamDays = new Set<string>();
+  const usedPairDays = new Set<string>();
+  for (const row of sorted) {
     const home = String(row.home_team_id || "");
     const away = String(row.away_team_id || "");
-    if (!home || !away) continue;
-    // Each ordered home/away pairing occurs only once per league season.
-    // Ignore kickoff date so rescheduled duplicate rows collapse as well.
-    const key = `${home}|${away}`;
-    const previous = selected.get(key);
-    if (!previous || quality(row) > quality(previous)) selected.set(key, row);
+    const timestamp = row.kickoff_at ? new Date(String(row.kickoff_at)).getTime() : NaN;
+    if (!home || !away || !Number.isFinite(timestamp)) { kept.push(row); continue; }
+    const day = new Date(timestamp).toISOString().slice(0,10);
+    const pairDay = `${home}|${away}|${day}`;
+    const homeDay = `${home}|${day}`;
+    const awayDay = `${away}|${day}`;
+    if (usedPairDays.has(pairDay) || usedTeamDays.has(homeDay) || usedTeamDays.has(awayDay)) continue;
+    kept.push(row);
+    usedPairDays.add(pairDay);
+    usedTeamDays.add(homeDay);
+    usedTeamDays.add(awayDay);
   }
-  return [...selected.values()];
+  return kept;
 }
 
 async function fetchRows(table: string, queries: string[] = [], all = false): Promise<{ rows: Row[]; total: number }> {
