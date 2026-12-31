@@ -53,6 +53,7 @@ async function main(){
  const run=(await pool.query("INSERT INTO sync_runs(status) VALUES('running') RETURNING id")).rows[0].id;
  let written=0;
  try{
+  const existingStats=new Set((await pool.query("SELECT id FROM team_match_stats")).rows.map(r=>String(r.id)));
   const cat=(await api("/leagues")).data?.leagues||[];
   for(const [code,names,countries] of targets){
    const matchesName=cat.filter(l=>names.map(norm).includes(norm(l.name)));
@@ -71,14 +72,16 @@ async function main(){
     const kickoff=m.time_utc|| (m.date?m.date+"T00:00:00Z":null);if(!kickoff)continue;
     const matchRow={provider_id:m.id,competition_id:String(league.id),season,home_team_id:code+"_"+m.home_team.id,away_team_id:code+"_"+m.away_team.id,kickoff_at:new Date(kickoff).toISOString(),status:m.status||"unknown",home_score:Number.isInteger(m.score_home)?m.score_home:null,away_score:Number.isInteger(m.score_away)?m.score_away:null};
     await save("matches",m.id,matchRow);written++;
-    if(norm(m.status)==="finished"||norm(m.status)==="fulltime"||(Number.isInteger(m.score_home)&&Number.isInteger(m.score_away))){
+    const statHomeId=String(m.id)+"_home",statAwayId=String(m.id)+"_away";
+    if((norm(m.status)==="finished"||norm(m.status)==="fulltime"||(Number.isInteger(m.score_home)&&Number.isInteger(m.score_away)))&&(!existingStats.has(statHomeId)||!existingStats.has(statAwayId))){
      await sleep(120);
      try{
       const statPayload=await api("/matches/"+encodeURIComponent(m.id)+"/stats");
       const parsed=stats(statPayload);
       for(const side of ["home","away"]){
        const statRow={match_id:String(m.id),competition_id:String(league.id),season,side,team_id:side==="home"?matchRow.home_team_id:matchRow.away_team_id,xg:parsed?.[side]?.xg??null,shots:parsed?.[side]?.shots??null,shots_on_target:parsed?.[side]?.shots_on_target??null,possession:parsed?.[side]?.possession??null,provider_stats:statPayload?.data??statPayload};
-       await save("team_match_stats",String(m.id)+"_"+side,statRow);written++;
+       const statId=String(m.id)+"_"+side;
+       await save("team_match_stats",statId,statRow);existingStats.add(statId);written++;
       }
      }catch(err){
       if(!String(err.message).includes("PitchAPI 404"))throw err;
