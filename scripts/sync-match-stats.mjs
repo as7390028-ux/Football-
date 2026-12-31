@@ -144,7 +144,7 @@ async function syncCompetition(compId,existingByKey){
    throw Error(m.provider_id+": "+e.message);
   }
  }
- if(DAYS===0){
+ {
   // Rebuild season xG from the persisted match-level rows, not only this run's
   // in-memory API responses. This keeps aggregates complete across retries,
   // unavailable provider responses, and checkpoint skips.
