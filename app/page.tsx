@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 type Row = Record<string, any> & { $id: string };
-type Tab = "overview" | "leagues" | "teams" | "fixtures" | "models";
+type Tab = "overview" | "leagues" | "teams" | "fixtures" | "models" | "manual";
 const ENDPOINT = "https://sgp.cloud.appwrite.io/v1";
 const PROJECT = "6b320dfa00059300888a";
 const DB = "6b320eaf0007e1c5e91a";
@@ -192,6 +192,16 @@ export default function Home() {
   const [matchStatusFilter,setMatchStatusFilter]=useState("all");
   const [matchDateFrom,setMatchDateFrom]=useState("");
   const [matchDateTo,setMatchDateTo]=useState("");
+  const [manualCompetitionId,setManualCompetitionId]=useState("");
+  const [manualHomeTeamId,setManualHomeTeamId]=useState("");
+  const [manualAwayTeamId,setManualAwayTeamId]=useState("");
+  const [manualKickoff,setManualKickoff]=useState("");
+  const [manualStatus,setManualStatus]=useState("scheduled");
+  const [manualHomeScore,setManualHomeScore]=useState("");
+  const [manualAwayScore,setManualAwayScore]=useState("");
+  const [manualSaving,setManualSaving]=useState(false);
+  const [manualMessage,setManualMessage]=useState("");
+
   const [tableSearch,setTableSearch]=useState("");
   const [tableSort,setTableSort]=useState("points");
   const [tableView,setTableView]=useState("all");
@@ -464,13 +474,55 @@ export default function Home() {
     finally {setBacktestBusy(false);}
   };
 
-  const tabs: {id:Tab;label:string}[]=[{id:"overview",label:"Overview"},{id:"leagues",label:"Leagues"},{id:"teams",label:"Teams"},{id:"fixtures",label:"Fixtures & results"},{id:"models",label:"Model lab"}];
+  const tabs: {id:Tab;label:string}[]=[{id:"overview",label:"Overview"},{id:"leagues",label:"Leagues"},{id:"teams",label:"Teams"},{id:"fixtures",label:"Fixtures & results"},{id:"models",label:"Model lab"},{id:"manual",label:"Manual data"}];
   return <main className="app">
     <header className="top"><div className="topinner"><div className="brand">FOOTBALL<span>.</span></div><div className="season">SEASON 2026/27</div></div></header>
     <div className="shell">
       <section className="hero"><div className="eyebrow">Football data & statistical models</div><h1>See the game<br/>through numbers.</h1><p>League standings, team performance, fixtures and transparent statistical modelling for the 2026/27 season.</p></section>
       <nav className="nav">{tabs.map(t=><button key={t.id} className={tab===t.id?"active":""} onClick={()=>setTab(t.id)}>{t.label}</button>)}</nav>
       {error&&<div className="notice error">{error}</div>}
+      {tab==="manual"&&<section className="grid">
+        <div className="card span12">
+          <div className="cardhead"><h2>Manual data entry</h2><span className="pill">Saved to Appwrite</span></div>
+          <p className="muted">Add a 2026/27 fixture or result directly to the existing matches table. Use the exact Appwrite IDs for the competition and both teams. This does not call PitchAPI.</p>
+          <form onSubmit={async e=>{
+            e.preventDefault();
+            setManualSaving(true);setManualMessage("");
+            const completed=manualStatus==="finished";
+            const hs=manualHomeScore.trim(),as=manualAwayScore.trim();
+            if(!manualCompetitionId.trim()||!manualHomeTeamId.trim()||!manualAwayTeamId.trim()||manualHomeTeamId.trim()===manualAwayTeamId.trim()||!manualKickoff){
+              setManualMessage("Enter a competition ID, two different team IDs and a kickoff date.");
+              setManualSaving(false);return;
+            }
+            if(completed&&(!/^\\d+$/.test(hs)||!/^\\d+$/.test(as))){
+              setManualMessage("For a finished match, enter both scores as whole numbers (including 0).");
+              setManualSaving(false);return;
+            }
+            const rowId="manual_"+Date.now().toString(36);
+            const payload={rowId,data:{competition_id:manualCompetitionId.trim(),season:SEASON,home_team_id:manualHomeTeamId.trim(),away_team_id:manualAwayTeamId.trim(),kickoff_at:new Date(manualKickoff).toISOString(),status:manualStatus,home_score:completed?Number(hs):null,away_score:completed?Number(as):null}};
+            try{
+              const response=await fetch(`${ENDPOINT}/tablesdb/${DB}/tables/matches/rows`,{method:"POST",headers:{"Content-Type":"application/json","X-Appwrite-Project":PROJECT,"X-Appwrite-Response-Format":"2.8.0"},body:JSON.stringify(payload)});
+              if(!response.ok){const detail=(await response.text()).slice(0,220);throw new Error(`Save failed · HTTP ${response.status} · ${detail}`);}
+              setManualMessage("Saved successfully to Appwrite. Refresh the Fixtures & results tab to load the new row.");
+              setManualHomeScore("");setManualAwayScore("");
+            }catch(err){setManualMessage(err instanceof Error?err.message:"Could not save this match.");}
+            finally{setManualSaving(false);}
+          }}>
+            <div className="model-controls">
+              <label>Competition ID<input required value={manualCompetitionId} onChange={e=>setManualCompetitionId(e.target.value)} placeholder="Paste Appwrite competition $id"/></label>
+              <label>Home team ID<input required value={manualHomeTeamId} onChange={e=>setManualHomeTeamId(e.target.value)} placeholder="Paste home team $id"/></label>
+              <label>Away team ID<input required value={manualAwayTeamId} onChange={e=>setManualAwayTeamId(e.target.value)} placeholder="Paste away team $id"/></label>
+              <label>Kickoff date and time<input required type="datetime-local" value={manualKickoff} onChange={e=>setManualKickoff(e.target.value)}/></label>
+              <label>Match status<select value={manualStatus} onChange={e=>setManualStatus(e.target.value)}><option value="scheduled">Scheduled</option><option value="live">Live</option><option value="finished">Finished</option><option value="postponed">Postponed</option><option value="cancelled">Cancelled</option></select></label>
+              <label>Home score<input type="number" min="0" step="1" value={manualHomeScore} onChange={e=>setManualHomeScore(e.target.value)} disabled={manualStatus!=="finished"} placeholder="Finished matches only"/></label>
+              <label>Away score<input type="number" min="0" step="1" value={manualAwayScore} onChange={e=>setManualAwayScore(e.target.value)} disabled={manualStatus!=="finished"} placeholder="Finished matches only"/></label>
+            </div>
+            <button className="primary" type="submit" disabled={manualSaving}>{manualSaving?"Saving…":"Save match to Appwrite"}</button>
+          </form>
+          {manualMessage&&<div className="notice" role="status" style={{marginTop:12}}>{manualMessage}</div>}
+          <p className="small">If saving returns HTTP 401 or 403, the matches table does not permit public row creation. If it returns HTTP 402, the Appwrite project has a billing/usage restriction. Do not paste API keys or secrets into this form.</p>
+        </div>
+      </section>}
       {tab==="overview"&&<section className="grid">
         <div className="card span8"><div className="cardhead"><h2>Competition overview</h2><span className="pill">2026/27</span></div><div className="stats"><Stat value={competitions.length||"—"} label="Competitions"/><Stat value={matchesTotal?matchesTotal.toLocaleString():"—"} label="Matches recorded"/><Stat value={teamStats.length||"—"} label="Team stat rows loaded"/><Stat value={busy?"Updating":"Connected"} label="Connection"/></div><p className="small">Match totals are read directly from Appwrite. Detailed data loads for the selected competition.</p></div>
         <div className="card span4"><div className="cardhead"><h2>Data connection</h2><span className="pill">Read-only status</span></div><p className="muted">{status}</p><div className="notice">Read-only connection to public Appwrite tables. No data is modified.</div></div>
