@@ -66,8 +66,24 @@ async function main(){
    const data=(await api("/leagues/"+encodeURIComponent(league.id)+"/matches?season="+encodeURIComponent(season)+"&status=all")).data?.matches||[];
    const seen=new Map();
    for(const m of data){if(!m.home_team?.id||!m.away_team?.id)continue;const old=seen.get(String(m.id));if(!old||((Number.isInteger(m.score_home)&&Number.isInteger(m.score_away))?1:0)>((Number.isInteger(old.score_home)&&Number.isInteger(old.score_away))?1:0))seen.set(String(m.id),m)}
-   const table=new Map();
+   // A double round-robin league has at most one fixture per home/away team pair.
+   // Provider feeds can retain rescheduled/duplicate fixture IDs; keep the strongest current record.
+   const byPair=new Map();
+   const priority=m=>{const s=norm(m.status);if(Number.isInteger(m.score_home)&&Number.isInteger(m.score_away)||s==="finished"||s==="fulltime")return 4;if(s==="live"||s==="inplay"||s==="in progress")return 3;if(s==="not started"||s==="scheduled"||s==="upcoming")return 2;if(s==="postponed"||s==="cancelled"||s==="canceled")return 1;return 0};
    for(const m of seen.values()){
+    const key=String(m.home_team.id)+"_"+String(m.away_team.id);
+    const old=byPair.get(key);
+    if(!old||priority(m)>priority(old)||(priority(m)===priority(old)&&String(m.time_utc||m.date||"")>String(old.time_utc||old.date||"")))byPair.set(key,m);
+   }
+   const fixtures=[...byPair.values()];
+   const keepIds=fixtures.map(m=>String(m.id));
+   if(keepIds.length){
+    await pool.query("DELETE FROM team_match_stats WHERE row_data->>'competition_id'=$1 AND NOT (row_data->>'match_id'=ANY($2::text[]))",[String(league.id),keepIds]);
+    await pool.query("DELETE FROM matches WHERE row_data->>'competition_id'=$1 AND NOT (id=ANY($2::text[]))",[String(league.id),keepIds]);
+   }
+   console.log(league.name+": "+seen.size+" provider IDs, "+fixtures.length+" unique home/away fixtures; removed "+(seen.size-fixtures.length)+" duplicates");
+   const table=new Map();
+   for(const m of fixtures){
     for(const t of [m.home_team,m.away_team]){const id=code+"_"+t.id;await save("teams",id,{provider_id:t.id,name:t.name,short_name:t.short_name||t.name,competition_id:String(league.id),season});written++}
     const kickoff=m.time_utc|| (m.date?m.date+"T00:00:00Z":null);if(!kickoff)continue;
     const matchRow={provider_id:m.id,competition_id:String(league.id),season,home_team_id:code+"_"+m.home_team.id,away_team_id:code+"_"+m.away_team.id,kickoff_at:new Date(kickoff).toISOString(),status:m.status||"unknown",home_score:Number.isInteger(m.score_home)?m.score_home:null,away_score:Number.isInteger(m.score_away)?m.score_away:null};
@@ -101,7 +117,7 @@ async function main(){
     await save("standings",code+"_"+tid,row);written++;
     await save("team_season_stats",code+"_"+tid+"_"+season.replace(/[^a-z0-9]/gi,""),{competition_id:String(league.id),team_id:teamId,season,home_played:s.homePlayed,home_goals_for:s.homeGF,home_goals_against:s.homeGA,away_played:s.awayPlayed,away_goals_for:s.awayGF,away_goals_against:s.awayGA,home_xg:null,away_xg:null,home_xga:null,away_xga:null,updated_at:new Date().toISOString()});written++;
    }
-   console.log(league.name+": "+seen.size+" unique fixtures, "+table.size+" teams");
+   console.log(league.name+": "+fixtures.length+" unique fixtures, "+table.size+" teams");
   }
   await pool.query("UPDATE sync_runs SET status='success',finished_at=now(),records_written=$2 WHERE id=$1",[run,written]);
   console.log(JSON.stringify({status:"success",records_written:written,api_requests:calls}));
