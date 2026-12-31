@@ -2,6 +2,9 @@ name: Deploy Football Next.js to GitHub Pages
 on:
   push:
     branches: [main]
+  workflow_run:
+    workflows: ["Import PitchAPI into Neon and publish snapshots"]
+    types: [completed]
   workflow_dispatch:
 permissions:
   contents: read
