@@ -4,9 +4,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 type Row = Record<string, any> & { $id: string };
 type Tab = "overview" | "leagues" | "teams" | "fixtures" | "models" | "manual";
-const ENDPOINT = "https://sgp.cloud.appwrite.io/v1";
-const PROJECT = "6b320dfa00059300888a";
-const DB = "6b320eaf0007e1c5e91a";
 const SEASON = "2026/2027";
 const LEAGUES = ["Premier League","La Liga","Bundesliga","Serie A","Ligue 1","UEFA Champions League","UEFA Europa League","UEFA Conference League","Turkish Süper Lig","Eredivisie","Saudi Pro League"];
 const query = (method: string, attribute: string, values: unknown[]) => JSON.stringify({ method, attribute, values });
@@ -42,21 +39,18 @@ function dedupeFixtureRows(rows: Row[]): Row[] {
 }
 
 async function fetchRows(table: string, queries: string[] = [], all = false): Promise<{ rows: Row[]; total: number }> {
-  const collected: Row[] = [];
-  let total = 0;
-  for (let offset = 0; ; offset += 100) {
-    const url = new URL(`${ENDPOINT}/tablesdb/${DB}/tables/${table}/rows`);
-    [...queries, JSON.stringify({ method: "limit", values: [100] }), JSON.stringify({ method: "offset", values: [offset] })]
-      .forEach(q => url.searchParams.append("queries[]", q));
-    const response = await fetch(url.toString(), { headers: { "X-Appwrite-Project": PROJECT, "X-Appwrite-Response-Format": "2.8.0" }, cache: "no-store" });
-    if (!response.ok) throw new Error(`${table}: HTTP ${response.status} — ${(await response.text()).slice(0, 160)}`);
-    const data = await response.json();
-    const batch: Row[] = data.rows ?? [];
-    total = Number(data.total ?? batch.length);
-    collected.push(...batch);
-    if (!all || !batch.length || collected.length >= total) break;
-  }
-  return { rows: collected, total };
+  const response = await fetch(`./data/${table}.json`, { cache: "no-store" });
+  if (!response.ok) throw new Error(`${table}: data snapshot unavailable (HTTP ${response.status}). Run the Neon data import/export workflow.`);
+  const body = await response.json();
+  const source: Row[] = Array.isArray(body) ? body : Array.isArray(body.rows) ? body.rows : [];
+  const filtered = source.filter(row => queries.every(raw => {
+    try {
+      const q = JSON.parse(raw);
+      if (q.method === "equal") return (q.values || []).some((value: unknown) => String(row[q.attribute] ?? "") === String(value));
+      return true;
+    } catch { return true; }
+  }));
+  return { rows: all ? filtered : filtered.slice(0, 100), total: filtered.length };
 }
 
 function safeRho(home:number,away:number,rho:number) { const lower=Math.max(-0.2,-0.95/Math.max(home,away)); const upper=Math.min(0.2,0.95/Math.max(1,home*away)); return Math.max(lower,Math.min(upper,Number.isFinite(rho)?rho:0)); }
@@ -172,7 +166,7 @@ export default function Home() {
   const [matchStatsError,setMatchStatsError]=useState("");
   const competitionRequestRef=useRef(0);
   const matchRequestRef=useRef(0);
-  const [status,setStatus]=useState("Connecting to Appwrite…");
+  const [status,setStatus]=useState("Loading Neon data snapshots…");
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
   const [homeTeamId,setHomeTeamId]=useState("");
@@ -339,7 +333,7 @@ export default function Home() {
         setCompetitions(sorted); setMatchesTotal(m.total);
         if(sorted.length){const defaultCompetitionId=String(sorted[0].$id);setSelected(defaultCompetitionId);setModelLeagueId(defaultCompetitionId);setCalculatorLeagueId(defaultCompetitionId);setStatus(`Connected · ${sorted.length} competitions · ${m.total.toLocaleString()} match records`);}
         else setStatus("No 2026/27 competitions found.");
-      } catch(e) { setStatus("Data connection failed."); setError(e instanceof Error?e.message:"Appwrite connection failed."); }
+      } catch(e) { setStatus("Data connection failed."); setError(e instanceof Error?e.message:"Could not load published data snapshots."); }
     })();
   },[]);
 
@@ -501,15 +495,12 @@ export default function Home() {
             const rowId="manual_"+Date.now().toString(36);
             const payload={rowId,data:{competition_id:manualCompetitionId.trim(),season:SEASON,home_team_id:manualHomeTeamId.trim(),away_team_id:manualAwayTeamId.trim(),kickoff_at:new Date(manualKickoff).toISOString(),status:manualStatus,home_score:completed?Number(hs):null,away_score:completed?Number(as):null}};
             try{
-              const response=await fetch(`${ENDPOINT}/tablesdb/${DB}/tables/matches/rows`,{method:"POST",headers:{"Content-Type":"application/json","X-Appwrite-Project":PROJECT,"X-Appwrite-Response-Format":"2.8.0"},body:JSON.stringify(payload)});
-              if(!response.ok){const detail=(await response.text()).slice(0,220);throw new Error(`Save failed · HTTP ${response.status} · ${detail}`);}
-              setManualMessage("Saved successfully to Appwrite. Refresh the Fixtures & results tab to load the new row.");
-              setManualHomeScore("");setManualAwayScore("");
+              throw new Error("Manual edits are temporarily disabled while the site is moved to Neon. Add this match through the Neon import process.");
             }catch(err){setManualMessage(err instanceof Error?err.message:"Could not save this match.");}
             finally{setManualSaving(false);}
           }}>
             <div className="model-controls">
-              <label>Competition ID<input required value={manualCompetitionId} onChange={e=>setManualCompetitionId(e.target.value)} placeholder="Paste Appwrite competition $id"/></label>
+              <label>Competition ID<input required value={manualCompetitionId} onChange={e=>setManualCompetitionId(e.target.value)} placeholder="Competition ID"/></label>
               <label>Home team ID<input required value={manualHomeTeamId} onChange={e=>setManualHomeTeamId(e.target.value)} placeholder="Paste home team $id"/></label>
               <label>Away team ID<input required value={manualAwayTeamId} onChange={e=>setManualAwayTeamId(e.target.value)} placeholder="Paste away team $id"/></label>
               <label>Kickoff date and time<input required type="datetime-local" value={manualKickoff} onChange={e=>setManualKickoff(e.target.value)}/></label>
