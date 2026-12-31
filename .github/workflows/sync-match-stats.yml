@@ -41,7 +41,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: football-match-statistics-sync
+  group: football-all-data-sync
   cancel-in-progress: false
 jobs:
   sync:
