@@ -15,7 +15,18 @@ const wait=ms=>new Promise(r=>setTimeout(r,ms));
 async function req(url,headers,options={},label="request"){
  let n=0;
  while(true){
-  const r=await fetch(url,{...options,headers:{...headers,...(options.headers||{})}});
+  let r;
+  try{
+   r=await fetch(url,{...options,headers:{...headers,...(options.headers||{})}});
+  }catch(cause){
+   if(n<5){
+    const delay=1000*2**n;
+    console.warn(label+": network error; retry "+(n+1)+"/5 in "+delay+"ms: "+(cause?.message||String(cause)));
+    await wait(delay);n++;continue;
+   }
+   const e=Error(label+" network error after 6 attempts: "+(cause?.message||String(cause)));
+   e.code="NETWORK_ERROR";e.cause=cause;throw e;
+  }
   const body=await r.json().catch(()=>({}));
   if(r.ok) return {body,headers:r.headers};
   if((r.status===429||r.status>=500)&&n<5){await wait(Math.max(Number(r.headers.get("retry-after")||0)*1000,1000*2**n));n++;continue;}
