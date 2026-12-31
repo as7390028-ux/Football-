@@ -1,6 +1,10 @@
 name: Sync Football match statistics and xG
 
 on:
+  push:
+    paths:
+      - "scripts/sync-match-stats.mjs"
+      - ".github/workflows/sync-match-stats.yml"
   workflow_dispatch:
     inputs:
       competition:
