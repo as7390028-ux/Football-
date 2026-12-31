@@ -32,11 +32,14 @@ async function api(path){
 }
 async function save(table,id,row){await pool.query("INSERT INTO "+table+"(id,row_data,updated_at) VALUES($1,$2,now()) ON CONFLICT(id) DO UPDATE SET row_data=EXCLUDED.row_data,updated_at=now()",[String(id),row])}
 const num=v=>{if(v===null||v===undefined||v==="")return null;const n=Number(String(v).replace(/,/g,""));return Number.isFinite(n)?n:null};
-function stats(data){
- const p=(data?.periods||[]).find(x=>["fulltime","fullmatch","match","total","all"].includes(norm(x.period)))||(data?.periods||[])[0];
- if(!p)return null;const items=(p.groups||[]).flatMap(g=>g.items||[]);
+function stats(payload){
+ const data=payload?.data??payload;
+ const periods=data?.periods||[];
+ const p=periods.find(x=>["fulltime","fullmatch","match","total","all"].includes(norm(x.period)))||periods[periods.length-1];
+ if(!p)return null;
+ const items=(p.groups||[]).flatMap(g=>(g.items||[]).map(i=>({...i,_group:g.group_name||g.name||""})));
  const get=(side,re)=>{const x=items.find(i=>re.test(norm(i.key))||re.test(norm(i.title)));return x?num(x[side]):null};
- const exact=(side)=>{const g=(p.groups||[]).find(x=>/expectedgoals|xg/.test(norm(x.group_name)));if(!g)return null;const a=g.items||[];const x=a.find(i=>["xg","expectedgoals","totalxg","totalexpectedgoals"].includes(norm(i.key))||["xg","expectedgoals","totalxg","totalexpectedgoals"].includes(norm(i.title)));return x?num(x[side]):a.length===1?num(a[0][side]):null};
+ const exact=(side)=>{const x=items.find(i=>/expectedgoals|xg/.test(norm(i._group))&&(/expectedgoals|^xg$/.test(norm(i.key))||/expectedgoals|^xg$/.test(norm(i.title))));return x?num(x[side]):null};
  return {home:{xg:exact("home"),shots:get("home",/totalshots|^shots$/),shots_on_target:get("home",/shotsontarget|ontarget/),possession:get("home",/possession/)},away:{xg:exact("away"),shots:get("away",/totalshots|^shots$/),shots_on_target:get("away",/shotsontarget|ontarget/),possession:get("away",/possession/)}};
 }
 async function main(){
@@ -66,7 +69,22 @@ async function main(){
    for(const m of seen.values()){
     for(const t of [m.home_team,m.away_team]){const id=code+"_"+t.id;await save("teams",id,{provider_id:t.id,name:t.name,short_name:t.short_name||t.name,competition_id:String(league.id),season});written++}
     const kickoff=m.time_utc|| (m.date?m.date+"T00:00:00Z":null);if(!kickoff)continue;
-    await save("matches",m.id,{provider_id:m.id,competition_id:String(league.id),season,home_team_id:code+"_"+m.home_team.id,away_team_id:code+"_"+m.away_team.id,kickoff_at:new Date(kickoff).toISOString(),status:m.status||"unknown",home_score:Number.isInteger(m.score_home)?m.score_home:null,away_score:Number.isInteger(m.score_away)?m.score_away:null});written++;
+    const matchRow={provider_id:m.id,competition_id:String(league.id),season,home_team_id:code+"_"+m.home_team.id,away_team_id:code+"_"+m.away_team.id,kickoff_at:new Date(kickoff).toISOString(),status:m.status||"unknown",home_score:Number.isInteger(m.score_home)?m.score_home:null,away_score:Number.isInteger(m.score_away)?m.score_away:null};
+    await save("matches",m.id,matchRow);written++;
+    if(norm(m.status)==="finished"||norm(m.status)==="fulltime"||(Number.isInteger(m.score_home)&&Number.isInteger(m.score_away))){
+     await sleep(120);
+     try{
+      const statPayload=await api("/matches/"+encodeURIComponent(m.id)+"/stats");
+      const parsed=stats(statPayload);
+      for(const side of ["home","away"]){
+       const statRow={match_id:String(m.id),competition_id:String(league.id),season,side,team_id:side==="home"?matchRow.home_team_id:matchRow.away_team_id,xg:parsed?.[side]?.xg??null,shots:parsed?.[side]?.shots??null,shots_on_target:parsed?.[side]?.shots_on_target??null,possession:parsed?.[side]?.possession??null,provider_stats:statPayload?.data??statPayload};
+       await save("team_match_stats",String(m.id)+"_"+side,statRow);written++;
+      }
+     }catch(err){
+      if(!String(err.message).includes("PitchAPI 404"))throw err;
+      console.log("Team stats unavailable for "+m.id);
+     }
+    }
     if(Number.isInteger(m.score_home)&&Number.isInteger(m.score_away)){
      for(const [t,gf,ga,venue] of [[m.home_team,m.score_home,m.score_away,"home"],[m.away_team,m.score_away,m.score_home,"away"]]){
       const s=table.get(t.id)||{played:0,won:0,drawn:0,lost:0,gf:0,ga:0,points:0,homePlayed:0,homeGF:0,homeGA:0,awayPlayed:0,awayGF:0,awayGA:0};
