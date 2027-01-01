@@ -51,7 +51,7 @@ function attachTeamIds(teamRows: Row[], statRows: Row[]): Row[] {
 }
 
 async function fetchRows(table: string, queries: string[] = [], all = false): Promise<{ rows: Row[]; total: number }> {
-  const response = await fetch(`./data/${table}.json`, { cache: "no-store" });
+  const response = await fetch(`/Football-/data/${encodeURIComponent(table)}.json`, { cache: "no-store" });
   if (!response.ok) throw new Error(`${table}: data snapshot unavailable (HTTP ${response.status}). Run the Neon data import/export workflow.`);
   const body = await response.json();
   const rawRows: Row[] = Array.isArray(body) ? body : Array.isArray(body.rows) ? body.rows : [];
