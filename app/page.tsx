@@ -38,6 +38,18 @@ function dedupeFixtureRows(rows: Row[]): Row[] {
   return kept;
 }
 
+function attachTeamIds(teamRows: Row[], statRows: Row[]): Row[] {
+  return teamRows.map(team => {
+    const providerId = String(team.provider_id || "");
+    const stat = statRows.find(row =>
+      String(row.competition_id) === String(team.competition_id) &&
+      providerId !== "" &&
+      String(row.team_id || "").endsWith("_" + providerId)
+    );
+    return { ...team, $id: stat ? String(stat.team_id) : String(team.$id || providerId) };
+  });
+}
+
 async function fetchRows(table: string, queries: string[] = [], all = false): Promise<{ rows: Row[]; total: number }> {
   const response = await fetch(`./data/${table}.json`, { cache: "no-store" });
   if (!response.ok) throw new Error(`${table}: data snapshot unavailable (HTTP ${response.status}). Run the Neon data import/export workflow.`);
@@ -312,7 +324,7 @@ export default function Home() {
       ]);
       if(requestId!==competitionRequestRef.current)return;
       setStandings(s.rows.sort((a,b)=>n(b.points)-n(a.points)||n(b.goal_difference)-n(a.goal_difference)||n(b.goals_for)-n(a.goals_for)));
-      setTeams(t.rows); setTeamStats(ts.rows);
+      setTeams(attachTeamIds(t.rows,ts.rows)); setTeamStats(ts.rows);
       setMatches(dedupeFixtureRows(m.rows).sort((a,b)=>new Date(String(b.kickoff_at||0)).getTime()-new Date(String(a.kickoff_at||0)).getTime()));
     } catch(e) { if(requestId===competitionRequestRef.current)setError(e instanceof Error?e.message:"Could not load competition data."); }
     finally { if(requestId===competitionRequestRef.current)setBusy(false); }
@@ -327,7 +339,7 @@ export default function Home() {
           fetchRows("teams",[query("equal","season",[SEASON])],true),
           fetchRows("team_season_stats",[query("equal","season",[SEASON])],true)
         ]);
-        setAllTeams(globalTeams.rows); setAllTeamStats(globalStats.rows);
+        setAllTeams(attachTeamIds(globalTeams.rows,globalStats.rows)); setAllTeamStats(globalStats.rows);
         if(globalStats.rows.length)setDirectoryTeamId(String(globalStats.rows[0].team_id));
         const sorted=c.rows.sort((a,b)=>String(a.name).localeCompare(String(b.name)));
         setCompetitions(sorted); setMatchesTotal(m.total);
