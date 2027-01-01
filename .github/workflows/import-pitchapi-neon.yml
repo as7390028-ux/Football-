@@ -37,15 +37,30 @@ jobs:
         run: node scripts/export-neon-snapshots.mjs
       - name: Commit updated snapshots
         run: |
-          if [[ -n "$(git status --porcelain public/data)" ]]; then
-            git config user.name "github-actions[bot]"
-            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git add public/data/*.json
-            git commit -m "Update public football data snapshots"
-            # Rebase the snapshot commit onto the latest main to avoid non-fast-forward pushes.
-            git fetch origin main
-            git rebase origin/main
-            git push
-          else
+          # Preserve the freshly exported files outside the checkout. Resetting to
+          # latest main first avoids content conflicts with concurrent snapshot commits.
+          if [[ -z "$(git status --porcelain public/data)" ]]; then
             echo "No snapshot changes."
+            exit 0
           fi
+          mkdir -p /tmp/football-public-data
+          cp -a public/data/. /tmp/football-public-data/
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          for attempt in 1 2 3; do
+            git fetch origin main
+            git reset --hard origin/main
+            cp -a /tmp/football-public-data/. public/data/
+            git add public/data/*.json
+            if git diff --cached --quiet; then
+              echo "Snapshots already match main."
+              exit 0
+            fi
+            git commit -m "Update public football data snapshots"
+            if git push; then
+              exit 0
+            fi
+            echo "Push attempt $attempt failed; retrying against latest main."
+          done
+          echo "Could not publish snapshots after 3 attempts."
+          exit 1
