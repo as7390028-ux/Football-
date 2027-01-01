@@ -477,46 +477,15 @@ export default function Home() {
       {error&&<div className="notice error">{error}</div>}
       {tab==="manual"&&<section className="grid">
         <div className="card span12">
-          <div className="cardhead"><h2>Manual data entry</h2><span className="pill">Saved to Appwrite</span></div>
-          <p className="muted">Add a 2026/27 fixture or result directly to the existing matches table. Use the exact Appwrite IDs for the competition and both teams. This does not call PitchAPI.</p>
-          <form onSubmit={async e=>{
-            e.preventDefault();
-            setManualSaving(true);setManualMessage("");
-            const completed=manualStatus==="finished";
-            const hs=manualHomeScore.trim(),as=manualAwayScore.trim();
-            if(!manualCompetitionId.trim()||!manualHomeTeamId.trim()||!manualAwayTeamId.trim()||manualHomeTeamId.trim()===manualAwayTeamId.trim()||!manualKickoff){
-              setManualMessage("Enter a competition ID, two different team IDs and a kickoff date.");
-              setManualSaving(false);return;
-            }
-            if(completed&&(!/^\\d+$/.test(hs)||!/^\\d+$/.test(as))){
-              setManualMessage("For a finished match, enter both scores as whole numbers (including 0).");
-              setManualSaving(false);return;
-            }
-            const rowId="manual_"+Date.now().toString(36);
-            const payload={rowId,data:{competition_id:manualCompetitionId.trim(),season:SEASON,home_team_id:manualHomeTeamId.trim(),away_team_id:manualAwayTeamId.trim(),kickoff_at:new Date(manualKickoff).toISOString(),status:manualStatus,home_score:completed?Number(hs):null,away_score:completed?Number(as):null}};
-            try{
-              throw new Error("Manual edits are temporarily disabled while the site is moved to Neon. Add this match through the Neon import process.");
-            }catch(err){setManualMessage(err instanceof Error?err.message:"Could not save this match.");}
-            finally{setManualSaving(false);}
-          }}>
-            <div className="model-controls">
-              <label>Competition ID<input required value={manualCompetitionId} onChange={e=>setManualCompetitionId(e.target.value)} placeholder="Competition ID"/></label>
-              <label>Home team ID<input required value={manualHomeTeamId} onChange={e=>setManualHomeTeamId(e.target.value)} placeholder="Paste home team $id"/></label>
-              <label>Away team ID<input required value={manualAwayTeamId} onChange={e=>setManualAwayTeamId(e.target.value)} placeholder="Paste away team $id"/></label>
-              <label>Kickoff date and time<input required type="datetime-local" value={manualKickoff} onChange={e=>setManualKickoff(e.target.value)}/></label>
-              <label>Match status<select value={manualStatus} onChange={e=>setManualStatus(e.target.value)}><option value="scheduled">Scheduled</option><option value="live">Live</option><option value="finished">Finished</option><option value="postponed">Postponed</option><option value="cancelled">Cancelled</option></select></label>
-              <label>Home score<input type="number" min="0" step="1" value={manualHomeScore} onChange={e=>setManualHomeScore(e.target.value)} disabled={manualStatus!=="finished"} placeholder="Finished matches only"/></label>
-              <label>Away score<input type="number" min="0" step="1" value={manualAwayScore} onChange={e=>setManualAwayScore(e.target.value)} disabled={manualStatus!=="finished"} placeholder="Finished matches only"/></label>
-            </div>
-            <button className="primary" type="submit" disabled={manualSaving}>{manualSaving?"Saving…":"Save match to Appwrite"}</button>
-          </form>
-          {manualMessage&&<div className="notice" role="status" style={{marginTop:12}}>{manualMessage}</div>}
-          <p className="small">If saving returns HTTP 401 or 403, the matches table does not permit public row creation. If it returns HTTP 402, the Appwrite project has a billing/usage restriction. Do not paste API keys or secrets into this form.</p>
+          <div className="cardhead"><h2>Manual data entry</h2><span className="pill">Read-only site</span></div>
+          <p className="muted">Manual changes are not currently available from this page. The website is hosted as a static GitHub Pages site, so it cannot securely write directly to Neon.</p>
+          <div className="notice">The published data is refreshed by the GitHub Actions import workflow. A secure server-side write service is required before manual fixture or result entry can be enabled.</div>
+          <p className="small">Do not enter database URLs, API keys, or other credentials into the website. Existing Neon data and published snapshots are not changed by this page.</p>
         </div>
       </section>}
       {tab==="overview"&&<section className="grid">
-        <div className="card span8"><div className="cardhead"><h2>Competition overview</h2><span className="pill">2026/27</span></div><div className="stats"><Stat value={competitions.length||"—"} label="Competitions"/><Stat value={matchesTotal?matchesTotal.toLocaleString():"—"} label="Matches recorded"/><Stat value={teamStats.length||"—"} label="Team stat rows loaded"/><Stat value={busy?"Updating":"Connected"} label="Connection"/></div><p className="small">Match totals are read directly from Appwrite. Detailed data loads for the selected competition.</p></div>
-        <div className="card span4"><div className="cardhead"><h2>Data connection</h2><span className="pill">Read-only status</span></div><p className="muted">{status}</p><div className="notice">Read-only connection to public Appwrite tables. No data is modified.</div></div>
+        <div className="card span8"><div className="cardhead"><h2>Competition overview</h2><span className="pill">2026/27</span></div><div className="stats"><Stat value={competitions.length||"—"} label="Competitions"/><Stat value={matchesTotal?matchesTotal.toLocaleString():"—"} label="Matches recorded"/><Stat value={teamStats.length||"—"} label="Team stat rows loaded"/><Stat value={busy?"Updating":"Connected"} label="Connection"/></div><p className="small">Match totals are read from the published Neon snapshots. Detailed data loads for the selected competition.</p></div>
+        <div className="card span4"><div className="cardhead"><h2>Data connection</h2><span className="pill">Read-only status</span></div><p className="muted">{status}</p><div className="notice">Read-only published data from Neon via GitHub Pages. No database credentials are exposed to the browser.</div></div>
         <div className="card span12"><div className="cardhead"><h2>Competitions</h2><span className="small">{competitions.length} connected</span></div><div className="stats compgrid">{competitions.map(c=><button className="stat comp" key={c.$id} onClick={()=>{setSelected(c.$id);setTab("leagues");}}><span>{c.name}</span><b>Open →</b></button>)}</div></div>
         <div className="card span6"><h2>What this site tracks</h2><p className="muted">Home and away goals, goals conceded, expected goals (xG), standings, form, scoring patterns and team performance.</p></div>
         <div className="card span6"><h2>Model methodology</h2><p className="muted">Poisson goal distributions and Dixon–Coles low-score adjustment, with transparent inputs, uncertainty and validation.</p></div>
