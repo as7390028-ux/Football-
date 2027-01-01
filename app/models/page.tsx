@@ -1,61 +1,78 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
-const models = [
-  { id: "poisson", label: "Poisson", number: "01", title: "Poisson goal model", subtitle: "A count-based model for describing goals.", summary: "The Poisson distribution describes how often a team scores a given number of goals when its expected scoring rate is known.", formula: "P(G=k) = e^(−λ) λᵏ / k!", inputs: ["Observed home and away goals", "Team scoring and conceding records", "Competition home and away averages"], process: ["Estimate each team's scoring and conceding rates.", "Combine team rates with competition averages.", "Compare the model's score-count distribution with observed results."], checks: ["Mean absolute error for goal counts", "Log loss for score-count distributions", "Calibration across held-out seasons"], limitation: "A basic Poisson model assumes a fixed scoring rate and independent team goal counts. Real matches can violate both assumptions." },
-  { id: "dc", label: "Dixon–Coles", number: "02", title: "Dixon–Coles model", subtitle: "A Poisson extension for low-score dependence.", summary: "Dixon–Coles extends the independent Poisson framework by adjusting the joint likelihood of four low-scoring outcomes.", formula: "P(x,y) = τρ(x,y) · Pois(x; λ) · Pois(y; μ)", inputs: ["The same match score records used by Poisson", "Home and away team identities", "Match dates for optional time weighting"], process: ["Estimate attack and defence strengths.", "Estimate the low-score adjustment jointly with the scoring parameters.", "Check parameter constraints and stability across seasons."], checks: ["Held-out log loss", "Parameter uncertainty and confidence intervals", "Stability across competitions and seasons"], limitation: "The correction only changes selected low-score cells. It does not fix every limitation of a Poisson model." },
-  { id: "xg", label: "xG", number: "03", title: "Expected-goals model", subtitle: "Chance quality, not just final scores.", summary: "An xG model estimates the probability that an individual shot becomes a goal using characteristics of the chance. Team xG is the sum of its shot-level estimates.", formula: "Team xG = Σ probability(goal | shot features)", inputs: ["Shot location and distance", "Shot angle and body part", "Assist type and other available shot context", "Reliable shot outcome labels"], process: ["Build a shot-level dataset.", "Train and validate a goal-probability model.", "Aggregate shot probabilities into team and match xG."], checks: ["Brier score and log loss", "Calibration by xG band", "Performance on a separate time period"], limitation: "If shot-level data is unavailable, do not label goals or team averages as xG. Missing xG must remain visibly missing." },
-  { id: "elo", label: "Elo", number: "04", title: "Elo rating model", subtitle: "A changing rating of team strength.", summary: "Elo updates a team's rating after each match. Results against stronger opponents affect the rating differently from results against weaker opponents.", formula: "R′ = R + K · (actual − expected)", inputs: ["Chronological match results", "Home and away teams", "A documented starting-rating policy", "A documented update factor K"], process: ["Set initial team ratings.", "Calculate expected result from rating difference.", "Update both teams after each completed match.", "Evaluate ratings on later matches without using future results."], checks: ["Held-out result log loss", "Brier score", "Rating stability and sensitivity to update settings"], limitation: "Elo is a team-strength rating, not a goal-count model. Basic Elo does not directly estimate scorelines." },
-] as const;
-
-export default function ModelsPage() {
-  const [active, setActive] = useState<(typeof models)[number]["id"]>("poisson");
-  const model = models.find((item) => item.id === active) ?? models[0];
-  return (
-    <main className="min-h-screen bg-[#090909] text-[#f5f5f5]">
-      <style>{`
-        *{box-sizing:border-box} .model-shell{max-width:1080px;margin:auto;padding:24px 18px 64px}
-        .model-top{display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid #292929;padding:12px 0 22px;gap:12px}
-        .model-brand{font-size:17px;font-weight:850;letter-spacing:.14em}.model-brand span{color:#888}
-        .back{color:#c8c8c8;text-decoration:none;border:1px solid #333;border-radius:999px;padding:9px 14px;font-size:12px}
-        .eyebrow{font-size:10px;letter-spacing:.2em;color:#999;font-weight:700}.model-hero{padding:42px 0 28px}
-        .model-hero h1{font-size:clamp(34px,7vw,58px);line-height:1.02;letter-spacing:-.055em;margin:12px 0}
-        .model-hero p{max-width:600px;color:#aaa;line-height:1.65;font-size:14px}
-        .tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;border-bottom:1px solid #292929;padding-bottom:14px}
-        .tab{background:#111;border:1px solid #292929;color:#aaa;border-radius:12px;padding:14px 10px;text-align:left;cursor:pointer;min-width:0}
-        .tab strong{display:block;color:#eee;font-size:13px;margin-top:8px}.tab small{font-size:9px;color:#777;letter-spacing:.12em}
-        .tab[aria-selected=true]{background:#f2f2f2;border-color:#f2f2f2;color:#111}.tab[aria-selected=true] strong,.tab[aria-selected=true] small{color:#111}
-        .panel{padding-top:24px}.panel-head{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;flex-wrap:wrap}
-        .panel h2{font-size:clamp(24px,4vw,34px);letter-spacing:-.04em;margin:8px 0}.panel .sub{color:#999;font-size:13px}
-        .formula{margin:22px 0;padding:20px;border:1px solid #333;border-radius:14px;background:#101010;font:15px ui-monospace,monospace;overflow-wrap:anywhere}
-        .cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:14px}
-        .card{border:1px solid #292929;border-radius:14px;padding:18px;background:#0e0e0e}.card h3{font-size:13px;margin:0 0 12px}
-        .card p{color:#aaa;font-size:13px;line-height:1.65;margin:0}.card ul,.card ol{padding-left:18px;margin:0;color:#aaa;font-size:13px;line-height:1.8}
-        .note{border-left:2px solid #777;padding:12px 14px;color:#aaa;font-size:12px;line-height:1.6;margin-top:14px;background:#101010}
-        .model-footer{margin-top:24px;color:#777;font-size:11px;line-height:1.6}
-        @media(max-width:560px){.model-shell{padding:14px 13px 40px}.tabs{grid-template-columns:repeat(2,minmax(0,1fr))}.tab{padding:12px}.cards{grid-template-columns:1fr}.model-hero{padding:32px 0 22px}}
-      `}</style>
-      <div className="model-shell">
-        <header className="model-top"><div className="model-brand">FOOTBALL<span>.</span></div><a className="back" href="/Football-/">← Main website</a></header>
-        <section className="model-hero"><div className="eyebrow">MODEL LAB / RESEARCH</div><h1>Four ways to<br/>study football.</h1><p>Explore four statistical approaches, understand what data each requires, and compare their assumptions and evaluation methods.</p></section>
-        <nav className="tabs" aria-label="Statistical model tabs">
-          {models.map((item) => <button key={item.id} className="tab" aria-selected={active === item.id} onClick={() => setActive(item.id)}><small>MODEL {item.number}</small><strong>{item.label}</strong></button>)}
-        </nav>
-        <section className="panel" aria-live="polite">
-          <div className="panel-head"><div><div className="eyebrow">MODEL {model.number}</div><h2>{model.title}</h2><div className="sub">{model.subtitle}</div></div></div>
-          <p style={{color:"#bdbdbd",fontSize:14,lineHeight:1.7,maxWidth:760,marginTop:20}}>{model.summary}</p>
-          <div className="formula">{model.formula}</div>
-          <div className="cards">
-            <article className="card"><h3>DATA REQUIREMENTS</h3><ul>{model.inputs.map((v)=><li key={v}>{v}</li>)}</ul></article>
-            <article className="card"><h3>HOW IT WORKS</h3><ol>{model.process.map((v)=><li key={v}>{v}</li>)}</ol></article>
-            <article className="card"><h3>HOW TO EVALUATE</h3><ul>{model.checks.map((v)=><li key={v}>{v}</li>)}</ul></article>
-            <article className="card"><h3>IMPORTANT LIMITATION</h3><p>{model.limitation}</p></article>
-          </div>
-          <div className="note">Research standard: use chronological train/test splits, keep missing values explicit, document data sources, and never use future matches when evaluating historical model performance.</div>
-          <div className="model-footer">Educational statistical reference · Model descriptions are methodological summaries, not guaranteed outcomes.</div>
-        </section>
-      </div>
-    </main>
-  );
+type Match = {season:string;status:string;home_score:number|null;away_score:number|null;kickoff_at:string;home_team_id:string;away_team_id:string;competition_id:string;provider_id:string};
+type Team = {name:string;short_name?:string;provider_id:string;competition_id:string;season:string};
+type Competition = {name:string;code:string;provider_id:string;season:string};
+type ModelTab = "poisson"|"dc"|"xg"|"elo";
+const BASE="/Football-/data/";
+const finished=(m:Match)=>m.status==="finished" && Number.isInteger(m.home_score) && Number.isInteger(m.away_score) && m.home_score!>=0 && m.away_score!>=0 && m.home_team_id!==m.away_team_id;
+const avg=(xs:number[])=>xs.length?xs.reduce((a,b)=>a+b,0)/xs.length:0;
+const clamp=(x:number,a:number,b:number)=>Math.max(a,Math.min(b,x));
+const poisson=(k:number,l:number)=>{let p=Math.exp(-l);for(let i=1;i<=k;i++)p*=l/i;return p;};
+const pct=(x:number)=>`${(100*x).toFixed(1)}%`;
+function fitCompetition(matches:Match[],competitionId:string){
+ const games=matches.filter(m=>finished(m)&&m.competition_id===competitionId);
+ const homeGoals=games.map(m=>m.home_score!),awayGoals=games.map(m=>m.away_score!);
+ const lh=avg(homeGoals),la=avg(awayGoals);
+ const stats=new Map<string,{hFor:number;hAgainst:number;hN:number;aFor:number;aAgainst:number;aN:number}>();
+ const get=(id:string)=>{let s=stats.get(id);if(!s){s={hFor:0,hAgainst:0,hN:0,aFor:0,aAgainst:0,aN:0};stats.set(id,s);}return s;};
+ for(const m of games){const h=get(m.home_team_id),a=get(m.away_team_id);h.hFor+=m.home_score!;h.hAgainst+=m.away_score!;h.hN++;a.aFor+=m.away_score!;a.aAgainst+=m.home_score!;a.aN++;}
+ const attack=(id:string,side:"home"|"away")=>{const s=stats.get(id);if(!s)return 1;const n=side==="home"?s.hN:s.aN,goals=side==="home"?s.hFor:s.aFor,base=side==="home"?lh:la;return (goals+base*3)/(Math.max(0,n)+3)/Math.max(.05,base);};
+ const defence=(id:string,side:"home"|"away")=>{const s=stats.get(id);if(!s)return 1;const n=side==="home"?s.hN:s.aN,conceded=side==="home"?s.hAgainst:s.aAgainst,base=side==="home"?la:lh;return (conceded+base*3)/(Math.max(0,n)+3)/Math.max(.05,base);};
+ return {games,stats,lh,la,attack,defence};
+}
+function expectedGoals(fit:ReturnType<typeof fitCompetition>,home:string,away:string){
+ return {home:clamp(fit.lh*fit.attack(home,"home")*fit.defence(away,"away"),.08,5),away:clamp(fit.la*fit.attack(away,"away")*fit.defence(home,"home"),.08,5)};
+}
+function rhoEstimate(fit:ReturnType<typeof fitCompetition>){
+ // Estimate rho by maximising the Dixon–Coles low-score likelihood on completed matches.
+ const rates=fit.games.map(m=>({h:m.home_score!,a:m.away_score!,...expectedGoals(fit,m.home_team_id,m.away_team_id)}));
+ let best=0,bestLL=-Infinity;
+ for(let rho=-.18;rho<=.18001;rho+=.002){
+  let ll=0,valid=true;
+  for(const x of rates){let tau=1;if(x.h===0&&x.a===0)tau=1-x.home*x.away*rho;else if(x.h===0&&x.a===1)tau=1+x.home*rho;else if(x.h===1&&x.a===0)tau=1+x.away*rho;else if(x.h===1&&x.a===1)tau=1-rho;if(tau<=0){valid=false;break;}ll+=Math.log(tau);}
+  if(valid&&ll>bestLL){bestLL=ll;best=rho;}
+ }
+ return best;
+}
+function eloRatings(matches:Match[],competitionId:string){
+ const games=matches.filter(m=>finished(m)&&m.competition_id===competitionId).sort((a,b)=>Date.parse(a.kickoff_at)-Date.parse(b.kickoff_at));
+ const ratings=new Map<string,number>(),count=new Map<string,number>();
+ for(const m of games){const h=ratings.get(m.home_team_id)??1500,a=ratings.get(m.away_team_id)??1500;const eh=1/(1+Math.pow(10,-((h+60)-a)/400));const actual=m.home_score!>m.away_score!?1:m.home_score===m.away_score?0.5:0;const k=24;ratings.set(m.home_team_id,h+k*(actual-eh));ratings.set(m.away_team_id,a+k*((1-actual)-(1-eh)));count.set(m.home_team_id,(count.get(m.home_team_id)??0)+1);count.set(m.away_team_id,(count.get(m.away_team_id)??0)+1);}
+ return {ratings,count,games};
+}
+function dcMatrix(home:number,away:number,rho:number){
+ const grid:number[][]=[];for(let h=0;h<=9;h++){grid[h]=[];for(let a=0;a<=9;a++){let tau=1;if(h===0&&a===0)tau=1-home*away*rho;else if(h===0&&a===1)tau=1+home*rho;else if(h===1&&a===0)tau=1+away*rho;else if(h===1&&a===1)tau=1-rho;grid[h][a]=poisson(h,home)*poisson(a,away)*tau;}}return grid;
+}
+function gridSummary(grid:number[][]){let total=0,home=0,draw=0,away=0;grid.forEach((r,h)=>r.forEach((p,a)=>{total+=p;if(h>a)home+=p;else if(h===a)draw+=p;else away+=p;}));return {home:home/total,draw:draw/total,away:away/total,total};}
+export default function ModelsPage(){
+ const [matches,setMatches]=useState<Match[]>([]),[teams,setTeams]=useState<Team[]>([]),[competitions,setCompetitions]=useState<Competition[]>([]);
+ const [tab,setTab]=useState<ModelTab>("poisson"),[competitionId,setCompetitionId]=useState(""),[homeId,setHomeId]=useState(""),[awayId,setAwayId]=useState("");
+ const [loading,setLoading]=useState(true),[error,setError]=useState("");
+ useEffect(()=>{let alive=true;(async()=>{try{const [m,t,c]=await Promise.all([fetch(BASE+"matches.json").then(r=>{if(!r.ok)throw Error("Matches snapshot unavailable");return r.json()}),fetch(BASE+"teams.json").then(r=>{if(!r.ok)throw Error("Teams snapshot unavailable");return r.json()}),fetch(BASE+"competitions.json").then(r=>{if(!r.ok)throw Error("Competitions snapshot unavailable");return r.json()})]);if(!alive)return;setMatches(m.rows??[]);setTeams(t.rows??[]);setCompetitions(c.rows??[]);const first=(c.rows??[])[0]?.provider_id??"";setCompetitionId(first);}catch(e){if(alive)setError(e instanceof Error?e.message:"Unable to load model data");}finally{if(alive)setLoading(false);}})();return()=>{alive=false;}},[]);
+ const leagueTeams=useMemo(()=>teams.filter(t=>t.competition_id===competitionId),[teams,competitionId]);
+ useEffect(()=>{if(leagueTeams.length){setHomeId(leagueTeams[0].provider_id);setAwayId(leagueTeams.find(t=>t.provider_id!==leagueTeams[0].provider_id)?.provider_id??"");}},[competitionId,leagueTeams]);
+ const fit=useMemo(()=>competitionId?fitCompetition(matches,competitionId):null,[matches,competitionId]);
+ const selectedRates=useMemo(()=>fit&&homeId&&awayId?expectedGoals(fit,homeId,awayId):null,[fit,homeId,awayId]);
+ const rho=useMemo(()=>fit?rhoEstimate(fit):0,[fit]);
+ const elo=useMemo(()=>competitionId?eloRatings(matches,competitionId):null,[matches,competitionId]);
+ const teamName=(id:string)=>leagueTeams.find(t=>t.provider_id===id)?.name??id;
+ const eloHome=elo?.ratings.get(homeId)??1500,eloAway=elo?.ratings.get(awayId)??1500;
+ const games=fit?.games.length??0;
+ return <main className="min-h-screen bg-[#090909] text-[#f4f4f4]"><style>{`
+ *{box-sizing:border-box}.wrap{max-width:1120px;margin:auto;padding:20px 16px 60px}.top{display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #292929;padding:12px 0 20px}.brand{font-weight:900;letter-spacing:.16em}.brand span{color:#777}.back{color:#bbb;text-decoration:none;border:1px solid #333;border-radius:30px;padding:9px 13px;font-size:12px}.hero{padding:38px 0 24px}.eyebrow{font-size:10px;letter-spacing:.18em;color:#888;font-weight:800}.hero h1{font-size:clamp(34px,7vw,56px);letter-spacing:-.06em;line-height:1.02;margin:12px 0}.hero p{color:#aaa;font-size:14px;line-height:1.65;max-width:700px}.tabs{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:16px 0}.tab{background:#111;border:1px solid #333;color:#aaa;border-radius:11px;padding:14px;text-align:left;font-weight:750;cursor:pointer}.tab[aria-selected=true]{background:#eee;color:#111;border-color:#eee}.controls{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;border:1px solid #292929;background:#101010;border-radius:14px;padding:14px;margin:16px 0}.field label{display:block;color:#888;font-size:10px;letter-spacing:.1em;margin-bottom:7px}.field select{width:100%;background:#080808;color:#eee;border:1px solid #333;border-radius:8px;padding:12px;font-size:13px}.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:14px 0}.metric{background:#101010;border:1px solid #292929;border-radius:13px;padding:17px}.metric small{display:block;color:#888;font-size:10px;letter-spacing:.1em}.metric strong{display:block;font-size:clamp(23px,4vw,32px);margin-top:8px;letter-spacing:-.04em}.metric span{display:block;color:#888;font-size:11px;margin-top:5px}.section{border:1px solid #292929;border-radius:14px;background:#101010;padding:18px;margin-top:12px}.section h2{font-size:18px;margin:0 0 12px}.section p{font-size:13px;color:#aaa;line-height:1.65}.barrow{display:grid;grid-template-columns:105px 1fr 55px;gap:10px;align-items:center;margin:13px 0;font-size:12px;color:#aaa}.bar{height:8px;background:#282828;border-radius:20px;overflow:hidden}.bar i{display:block;height:100%;background:#eee;border-radius:20px}.muted{color:#888;font-size:12px;line-height:1.6}.notice{padding:14px;border:1px solid #393939;background:#141414;border-radius:12px;color:#bbb;font-size:13px;line-height:1.6;margin-top:12px}.table{width:100%;border-collapse:collapse;font-size:12px}.table th,.table td{text-align:left;padding:11px 8px;border-bottom:1px solid #292929}.table th{color:#888;font-weight:600}.table td:last-child,.table th:last-child{text-align:right}@media(max-width:650px){.controls{grid-template-columns:1fr}.grid{grid-template-columns:1fr 1fr}.tabs{grid-template-columns:1fr 1fr}.wrap{padding:14px 12px 44px}.barrow{grid-template-columns:85px 1fr 48px}} `}</style>
+ <div className="wrap"><header className="top"><div className="brand">FOOTBALL<span>.</span></div><a className="back" href="/Football-/">← Main website</a></header>
+ <section className="hero"><div className="eyebrow">FOOTBALL ANALYSIS / MODEL CENTRE</div><h1>Models built on<br/>match data.</h1><p>Explore team scoring strength, chance quality data availability, and evolving team ratings using the completed matches in the current Neon snapshot. No sample teams or invented match records.</p></section>
+ {loading?<div className="notice">Loading match and team data…</div>:error?<div className="notice">Data error: {error}</div>:<>
+ <div className="tabs" role="tablist" aria-label="Football analysis models">{([["poisson","Poisson"],["dc","Dixon–Coles"],["xg","xG"],["elo","Elo"]] as [ModelTab,string][]).map(([id,label])=><button className="tab" key={id} role="tab" aria-selected={tab===id} onClick={()=>setTab(id)}>{label}</button>)}</div>
+ <div className="controls"><div className="field"><label>COMPETITION</label><select value={competitionId} onChange={e=>setCompetitionId(e.target.value)}>{competitions.map(c=><option key={c.provider_id} value={c.provider_id}>{c.name}</option>)}</select></div><div className="field"><label>HOME TEAM</label><select value={homeId} onChange={e=>setHomeId(e.target.value)}>{leagueTeams.map(t=><option key={t.provider_id} value={t.provider_id}>{t.name}</option>)}</select></div><div className="field"><label>AWAY TEAM</label><select value={awayId} onChange={e=>setAwayId(e.target.value)}>{leagueTeams.map(t=><option key={t.provider_id} value={t.provider_id}>{t.name}</option>)}</select></div></div>
+ {tab==="poisson"&&<><div className="eyebrow">01 / GOAL RATE ANALYSIS</div><h2 style={{fontSize:26,margin:"8px 0"}}>Poisson team scoring model</h2><p className="muted">Scoring and conceding rates are estimated from completed matches in this competition. A three-match league-average prior reduces extreme ratings when a team has few observations.</p><div className="grid"><div className="metric"><small>{teamName(homeId)} · HOME GOALS / MATCH</small><strong>{selectedRates?.home.toFixed(2)??"—"}</strong><span>Model expected goals</span></div><div className="metric"><small>{teamName(awayId)} · AWAY GOALS / MATCH</small><strong>{selectedRates?.away.toFixed(2)??"—"}</strong><span>Model expected goals</span></div><div className="metric"><small>COMPLETED MATCHES</small><strong>{games}</strong><span>Training observations</span></div></div><div className="section"><h2>Competition scoring baseline</h2><div className="barrow"><span>Home average</span><div className="bar"><i style={{width:`${clamp((fit?.lh??0)/4*100,0,100)}%`}}/></div><b>{fit?.lh.toFixed(2)}</b></div><div className="barrow"><span>Away average</span><div className="bar"><i style={{width:`${clamp((fit?.la??0)/4*100,0,100)}%`}}/></div><b>{fit?.la.toFixed(2)}</b></div><p>Team factors combine attack strength and opponent defensive record, split by home and away performance. These are descriptive goal-rate estimates, not guaranteed match outcomes.</p></div></>}
+ {tab==="dc"&&<><div className="eyebrow">02 / LOW-SCORE DEPENDENCE</div><h2 style={{fontSize:26,margin:"8px 0"}}>Dixon–Coles adjustment</h2><p className="muted">Uses the same competition-specific team scoring rates as Poisson, then estimates rho by maximising the low-score likelihood across completed matches.</p><div className="grid"><div className="metric"><small>ESTIMATED RHO</small><strong>{rho.toFixed(3)}</strong><span>Fitted from this competition</span></div><div className="metric"><small>HOME GOAL RATE</small><strong>{selectedRates?.home.toFixed(2)??"—"}</strong><span>{teamName(homeId)}</span></div><div className="metric"><small>AWAY GOAL RATE</small><strong>{selectedRates?.away.toFixed(2)??"—"}</strong><span>{teamName(awayId)}</span></div></div><div className="section"><h2>Low-score correction factors</h2><table className="table"><thead><tr><th>Score</th><th>Correction</th></tr></thead><tbody>{[[0,0,1-(selectedRates?.home??0)*(selectedRates?.away??0)*rho],[0,1,1+(selectedRates?.home??0)*rho],[1,0,1+(selectedRates?.away??0)*rho],[1,1,1-rho]].map(([h,a,t])=><tr key={`${h}-${a}`}><td>{h}–{a}</td><td>{Number(t).toFixed(4)}</td></tr>)}</tbody></table><p>Rho is fitted independently for the selected competition from current-season completed results. The estimate is limited to a range that keeps all four correction factors positive.</p></div></>}
+ {tab==="xg"&&<><div className="eyebrow">03 / CHANCE QUALITY</div><h2 style={{fontSize:26,margin:"8px 0"}}>Expected goals data</h2><div className="notice"><strong>Shot-level xG is not currently available in this data snapshot.</strong><br/>The stored team-season xG and xGA fields are null. A real xG model needs individual shot records with goal outcome and chance features such as location, angle and situation. This page will not relabel goals-per-match as xG or manufacture estimates.</div><div className="grid"><div className="metric"><small>SHOT RECORDS</small><strong>0</strong><span>In the published model dataset</span></div><div className="metric"><small>TEAM xG VALUES</small><strong>Missing</strong><span>Current snapshot fields are null</span></div><div className="metric"><small>MODEL STATUS</small><strong>Blocked</strong><span>Awaiting shot-level data</span></div></div><div className="section"><h2>Required shot fields</h2><p>Shot outcome (goal / not goal), x and y location, body part, situation or assist type, and match/team identifiers. Once supplied, the model can be trained and checked with Brier score, log loss and calibration on later matches.</p></div></>}
+ {tab==="elo"&&<><div className="eyebrow">04 / TEAM STRENGTH OVER TIME</div><h2 style={{fontSize:26,margin:"8px 0"}}>Elo rating model</h2><p className="muted">Ratings are replayed chronologically from the completed matches in the selected competition. Teams start at 1500; each match updates both ratings with K=24 and a fixed 60-point home advantage.</p><div className="grid"><div className="metric"><small>{teamName(homeId)} · ELO</small><strong>{eloHome.toFixed(0)}</strong><span>{elo?.count.get(homeId)??0} completed matches</span></div><div className="metric"><small>{teamName(awayId)} · ELO</small><strong>{eloAway.toFixed(0)}</strong><span>{elo?.count.get(awayId)??0} completed matches</span></div><div className="metric"><small>RATING DIFFERENCE</small><strong>{(eloHome-eloAway)>0?"+":""}{(eloHome-eloAway).toFixed(0)}</strong><span>Home team minus away team</span></div></div><div className="section"><h2>Top current Elo ratings</h2><table className="table"><thead><tr><th>Team</th><th>Matches</th><th>Rating</th></tr></thead><tbody>{(elo?[...elo.ratings.entries()].sort((a,b)=>b[1]-a[1]).slice(0,12):[]).map(([id,r])=><tr key={id}><td>{teamName(id)}</td><td>{elo?.count.get(id)??0}</td><td>{r.toFixed(0)}</td></tr>)}</tbody></table><p>Ratings are competition-specific and should not be compared directly across competitions. Initial ratings and update settings are explicit so the series can be reproduced.</p></div></>}
+ <div className="muted" style={{marginTop:18}}>Data source: published Neon snapshots · Current season 2026/27 · {games} completed matches in selected competition. Model outputs describe historical team performance and are not certainty claims.</div>
+ </>}
+ </div></main>;
 }
