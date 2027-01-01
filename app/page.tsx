@@ -494,7 +494,7 @@ export default function Home() {
     <header className="top"><div className="topinner"><div className="brand">FOOTBALL<span>.</span></div><div className="season">SEASON 2026/27</div></div></header>
     <div className="shell">
       <section className="hero"><div className="eyebrow">Football data & statistical models</div><h1>See the game<br/>through numbers.</h1><p>League standings, team performance, fixtures and transparent statistical modelling for the 2026/27 season.</p></section>
-      <nav className="nav">{tabs.map(t=><button key={t.id} className={tab===t.id?"active":""} onClick={()=>setTab(t.id)}>{t.label}</button>)}</nav>
+      <nav className="nav">{tabs.map(t=><button key={t.id} className={tab===t.id?"active":""} onClick={()=>t.id==="models"?window.location.assign("/Football-/models/"):setTab(t.id)}>{t.label}</button>)}</nav>
       {error&&<div className="notice error">{error}</div>}
       {tab==="manual"&&<section className="grid">
         <div className="card span12">
