@@ -54,7 +54,16 @@ async function fetchRows(table: string, queries: string[] = [], all = false): Pr
   const response = await fetch(`./data/${table}.json`, { cache: "no-store" });
   if (!response.ok) throw new Error(`${table}: data snapshot unavailable (HTTP ${response.status}). Run the Neon data import/export workflow.`);
   const body = await response.json();
-  const source: Row[] = Array.isArray(body) ? body : Array.isArray(body.rows) ? body.rows : [];
+  const rawRows: Row[] = Array.isArray(body) ? body : Array.isArray(body.rows) ? body.rows : [];
+  // Neon snapshots store provider fields, not Appwrite's former $id field.
+  // Give every record a stable client-side key before joins and rendering.
+  const source: Row[] = rawRows.map((row, index) => {
+    const stableId = row.$id ?? row.id ?? row.provider_id ??
+      (row.competition_id && row.team_id
+        ? `${String(row.competition_id)}_${String(row.team_id)}`
+        : `${table}_${index}`);
+    return { ...row, $id: String(stableId) };
+  });
   const filtered = source.filter(row => queries.every(raw => {
     try {
       const q = JSON.parse(raw);
