@@ -578,7 +578,7 @@ export default function Home() {
           <p className="small">Chronological replay of completed matches in this competition. Teams start at 1500; K=24 and a 60-point home advantage. Elo measures relative team strength, not expected goals.</p>
           <div className="stats"><Stat value={eloHomeRow?eloHomeRow.rating.toFixed(0):"—"} label={(calculatorTeamNames[homeTeamId]||"Home")+" Elo"}/><Stat value={eloAwayRow?eloAwayRow.rating.toFixed(0):"—"} label={(calculatorTeamNames[awayTeamId]||"Away")+" Elo"}/><Stat value={eloRows.length.toLocaleString()} label="Rated teams"/><Stat value={calculatorMatches.filter(m=>/finished|complete|completed|full time|ft/i.test(String(m.status||""))&&m.home_score!==null&&m.away_score!==null).length.toLocaleString()} label="Completed matches replayed"/></div>
           <div className="tablewrap"><table><thead><tr><th>Rank</th><th>Team</th><th className="num">Matches</th><th className="num">Elo</th></tr></thead><tbody>{eloRows.slice(0,12).map((x,i)=><tr key={x.id}><td>{i+1}</td><td className="team">{calculatorTeamNames[x.id]||x.id}</td><td className="num">{x.played}</td><td className="num">{x.rating.toFixed(0)}</td></tr>)}</tbody></table></div>
-        </div>)})}
+        </div>)}
         {tab==="xg"&&(<div className="card span12">
           <div className="cardhead"><h2>Expected Goals (xG) model</h2><span className="pill">{xgAvailable?"Inputs available":"Incomplete inputs"}</span></div>
           <p className="small">xG measures chance quality using provider expected-goal and expected-goals-against fields. Estimates are shown only when the selected teams have usable source data.</p>
