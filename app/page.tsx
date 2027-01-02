@@ -321,6 +321,12 @@ export default function Home() {
   const originalSummary=originalGrid?probabilities(originalGrid):null;
   const totalGoalBands=originalGrid?Array.from({length:8},(_,total)=>originalGrid.reduce((sum,row,h)=>sum+row.reduce((v,p,a)=>v+(h+a===total?p:0),0),0)): [];
 
+  const eloGoalGrid=validModel?scoreMatrix(originalLambdaHome,originalLambdaAway,0,false):null;
+  const activeModelGrid=tab==="poisson"?(validModel?scoreMatrix(modelLambdaHome,modelLambdaAway,0,false):null):tab==="dixon-coles"?(validModel?scoreMatrix(modelLambdaHome,modelLambdaAway,calculatorRho,true):null):tab==="xg"?(xgSummary?scoreMatrix(xgLambdaHome,xgLambdaAway,0,false):null):eloGoalGrid;
+  const activeOutcomeOverride=tab==="elo"&&eloOutcome?eloOutcome:undefined;
+  const activeSampleCount=tab==="elo"?Math.min(eloHomeRow?.played??0,eloAwayRow?.played??0):tab==="dixon-coles"?(fittedCalculator?.observations??calculatorMatches.filter(m=>/finished|complete|completed|full time|ft/i.test(String(m.status||""))&&m.home_score!==null&&m.away_score!==null).length):Math.min(n(homeTeam?.home_played),n(awayTeam?.away_played));
+  const historicalValidation=backtestResult?tab==="dixon-coles"?{label:"Dixon–Coles",accuracy:backtestResult.accuracy,brier:backtestResult.brier,logLoss:backtestResult.logLoss,ece:backtestResult.calibrationEce,tested:backtestResult.tested}:tab==="poisson"?{label:"League-average Poisson baseline",accuracy:backtestResult.baselineAccuracy,brier:backtestResult.baselineBrier,logLoss:backtestResult.baselineLogLoss,ece:backtestResult.baselineCalibrationEce,tested:backtestResult.tested}:tab==="xg"?{label:"xG model",tested:0}:{label:"Elo model",tested:0}:null;
+
   const filteredMatches=useMemo(()=>{
     const term=matchSearch.trim().toLowerCase();
     return matches.filter(m=>{
@@ -600,7 +606,16 @@ export default function Home() {
         </div>)}
 
          
-         {tab==="dixon-coles"&&(
+         <ModelReport
+          grid={activeModelGrid}
+          lambdaHome={tab==="xg"?xgLambdaHome:tab==="elo"?originalLambdaHome:modelLambdaHome}
+          lambdaAway={tab==="xg"?xgLambdaAway:tab==="elo"?originalLambdaAway:modelLambdaAway}
+          outcomeOverride={activeOutcomeOverride}
+          modelName={tab==="poisson"?"Poisson":tab==="dixon-coles"?"Dixon–Coles":tab==="xg"?"xG":"Elo + goal-rate distribution"}
+          sampleCount={activeSampleCount}
+          historical={historicalValidation}
+        />
+        {tab==="dixon-coles"&&(
         <div className="card span12">
           <h2>Dixon–Coles chronological validation</h2>
           <p className="small">Use the chronological backtest to compare goal-estimation errors on later matches. Training must only use matches available before each test date. Avoid judging a model on the same matches used to fit it.</p>
@@ -704,3 +719,52 @@ function TeamLabel({name,logo}:{name:string;logo?:string}) { const initials=Stri
 
 function Stat({value,label}:{value:unknown;label:string}) { return <div className="stat"><b>{value as any}</b><span>{label}</span></div>; }
 function Probability({label,value}:{label:string;value:number}) { return <div className="probability"><span>{label}</span><b>{pct(value)}</b></div>; }
+function ModelReport({grid,lambdaHome,lambdaAway,outcomeOverride,modelName,sampleCount,historical}:{grid:number[][]|null;lambdaHome:number;lambdaAway:number;outcomeOverride?:{home:number;draw:number;away:number};modelName:string;sampleCount:number;historical:null|{label:string;accuracy?:number;brier?:number;logLoss?:number;ece?:number;tested:number}}) {
+  if(!grid) return <div className="card span12"><h2>Model analysis</h2><div className="notice">A complete probability distribution cannot be calculated from the currently available inputs. Select valid teams or provide the missing model data.</div></div>;
+  const summary=probabilities(grid);
+  const total=grid.reduce((sum,row)=>sum+row.reduce((v,p)=>v+p,0),0);
+  const expectedHome=grid.reduce((sum,row,h)=>sum+row.reduce((v,p)=>v+h*p,0),0)/total;
+  const expectedAway=grid.reduce((sum,row)=>sum+row.reduce((v,p)=>v+p*row.indexOf(p),0),0);
+  const expectedAwayExact=grid.reduce((sum,row)=>sum+row.reduce((v,p,a)=>v+a*p,0),0)/total;
+  const totalVariance=grid.reduce((sum,row,h)=>sum+row.reduce((v,p,a)=>v+(h+a-(expectedHome+expectedAwayExact))**2*p,0),0)/total;
+  const totalSd=Math.sqrt(Math.max(0,totalVariance));
+  const thresholdRows=Array.from({length:9},(_,g)=>({label:g===8?"8+ goals":String(g),value:grid.reduce((sum,row,h)=>sum+row.reduce((v,p,a)=>v+(h+a===g?p:0),0),0)/total}));
+  const matrix=grid.map((row,h)=>({h,values:row.map((p,a)=>({a,p}))}));
+  const outcome=outcomeOverride||summary;
+  return <div className="card span12">
+    <div className="cardhead"><h2>{modelName} · complete model analysis</h2><span className="pill">Probability distribution</span></div>
+    {outcomeOverride&&<p className="small">Elo supplies the match-outcome estimate. Goal and scoreline distributions below use the separately labelled team-goal-rate Poisson calculation; Elo ratings alone do not estimate goal counts.</p>}
+    <div className="stats">
+      <Stat value={pct(outcome.home)} label="Home win probability"/>
+      <Stat value={pct(outcome.draw)} label="Draw probability"/>
+      <Stat value={pct(outcome.away)} label="Away win probability"/>
+      <Stat value={(expectedHome+expectedAwayExact).toFixed(2)} label="Expected total goals"/>
+      <Stat value={expectedHome.toFixed(2)} label="Expected home goals"/>
+      <Stat value={expectedAwayExact.toFixed(2)} label="Expected away goals"/>
+      <Stat value={pct(summary.bttsYes)} label="Both teams score"/>
+      <Stat value={pct(summary.bttsNo)} label="At least one team fails to score"/>
+      <Stat value={pct(summary.home05)} label="Home team scores 1+"/>
+      <Stat value={pct(summary.away05)} label="Away team scores 1+"/>
+      <Stat value={pct(summary.over15)} label="Total goals 2+ (over 1.5)"/>
+      <Stat value={pct(summary.over25)} label="Total goals 3+ (over 2.5)"/>
+      <Stat value={pct(summary.over35)} label="Total goals 4+ (over 3.5)"/>
+      <Stat value={pct(summary.under15)} label="Total goals 0–1"/>
+      <Stat value={pct(summary.under25)} label="Total goals 0–2"/>
+      <Stat value={pct(summary.under35)} label="Total goals 0–3"/>
+      <Stat value={pct(summary.home15)} label="Home team scores 2+"/>
+      <Stat value={pct(summary.home3)} label="Home team scores 3+"/>
+      <Stat value={pct(summary.away15)} label="Away team scores 2+"/>
+      <Stat value={pct(summary.away3)} label="Away team scores 3+"/>
+    </div>
+    <h3 className="result-heading">Total-goal probability distribution</h3>
+    <div className="tablewrap"><table><thead><tr><th>Total goals</th><th className="num">Probability</th></tr></thead><tbody>{thresholdRows.map((x,i)=><tr key={x.label}><td>{x.label}</td><td className="num">{pct(i===8?Math.max(0,1-thresholdRows.slice(0,8).reduce((s,v)=>s+v.value,0)):x.value)}</td></tr>)}</tbody></table></div>
+    <h3 className="result-heading">Full exact-score probability matrix</h3>
+    <div className="tablewrap"><table><thead><tr><th>Home \ Away</th>{grid[0].map((_,a)=><th className="num" key={a}>{a}</th>)}</tr></thead><tbody>{matrix.map(row=><tr key={row.h}><th>{row.h}</th>{row.values.map(cell=><td className="num" key={cell.a}>{pct(cell.p/total)}</td>)}</tr>)}</tbody></table></div>
+    <h3 className="result-heading">Model confidence and uncertainty</h3>
+    <div className="stats"><Stat value={sampleCount.toLocaleString()} label="Relevant historical team matches"/><Stat value={totalSd.toFixed(2)} label="Total-goals standard deviation"/><Stat value={pct(Math.max(0,1-(1-total)))} label="Captured score-grid probability mass"/><Stat value={total.toFixed(4)} label="Unnormalised grid mass"/></div>
+    <p className="small">Uncertainty is shown as the spread of the modelled total-goal distribution, not as a guarantee or a subjective confidence score. Sample size indicates available historical support.</p>
+    <h3 className="result-heading">Historical accuracy and calibration</h3>
+    {historical&&historical.tested>0&&historical.accuracy!==undefined?<><p className="small">Out-of-sample chronological evaluation · {historical.label} · {historical.tested.toLocaleString()} tested matches.</p><div className="stats"><Stat value={pct(historical.accuracy)} label="1X2 classification accuracy"/><Stat value={historical.brier?.toFixed(4)??"—"} label="Multiclass Brier score (lower is better)"/><Stat value={historical.logLoss?.toFixed(4)??"—"} label="Log loss (lower is better)"/><Stat value={historical.ece!==undefined?pct(historical.ece):"—"} label="Expected calibration error (lower is better)"/></div></>:<div className="notice">No out-of-sample accuracy or calibration result is available for this model yet. Run the chronological validation in the Dixon–Coles tab; the current backtest reports Dixon–Coles and goal-rate baselines, not a separately validated xG or Elo model.</div>}
+  </div>;
+}
+
