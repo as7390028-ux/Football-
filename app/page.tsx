@@ -239,7 +239,7 @@ export default function Home() {
   const modelLeagueTeamStats=useMemo(()=>allTeamStats.filter(t=>String(t.competition_id)===modelLeagueId),[allTeamStats,modelLeagueId]);
   const calculatorLeagueName=competitions.find(c=>c.$id===calculatorLeagueId)?.name||"Select a competition";
   const calculatorLeagueTeamStats=useMemo(()=>allTeamStats.filter(t=>String(t.competition_id)===calculatorLeagueId),[allTeamStats,calculatorLeagueId]);
-  const calculatorLeagueAverages=useMemo(()=>{const sum=(k:string)=>calculatorLeagueTeamStats.reduce((v,x)=>v+n(x[k]),0);const hp=sum("home_played"),ap=sum("away_played"),hg=sum("home_goals_for"),ag=sum("away_goals_for"),hxg=sum("home_xg"),axg=sum("away_xg");return {homePlayed:hp,awayPlayed:ap,home:hp?hg/hp:0,away:ap?ag/ap:0,overall:hp?(hg+ag)/hp:0,homeXg:hp?hxg/hp:0,awayXg:ap?axg/ap:0};},[calculatorLeagueTeamStats]);
+  const calculatorLeagueAverages=useMemo(()=>{const sum=(k:string)=>calculatorLeagueTeamStats.reduce((v,x)=>v+n(x[k]),0);const hp=sum("home_played"),ap=sum("away_played"),hg=sum("home_goals_for"),ag=sum("away_goals_for");const hx=calculatorLeagueTeamStats.filter(x=>x.home_xg!=null&&x.home_xg!==""&&n(x.home_played)>0),ax=calculatorLeagueTeamStats.filter(x=>x.away_xg!=null&&x.away_xg!==""&&n(x.away_played)>0);const hxp=hx.reduce((v,x)=>v+n(x.home_played),0),axp=ax.reduce((v,x)=>v+n(x.away_played),0);return {homePlayed:hp,awayPlayed:ap,home:hp?hg/hp:0,away:ap?ag/ap:0,overall:hp?(hg+ag)/hp:0,homeXg:hxp?hx.reduce((v,x)=>v+n(x.home_xg),0)/hxp:0,awayXg:axp?ax.reduce((v,x)=>v+n(x.away_xg),0)/axp:0};},[calculatorLeagueTeamStats]);
   const calculatorTeamNames=useMemo(()=>Object.fromEntries(allTeams.filter(t=>String(t.competition_id)===calculatorLeagueId).map(t=>[String(t.$id),t.name||t.short_name||t.$id])),[allTeams,calculatorLeagueId]);
   const eloRows=useMemo(()=>calculateEloRows(calculatorMatches),[calculatorMatches]);
   const eloHomeRow=eloRows.find(x=>x.id===homeTeamId);
@@ -274,7 +274,7 @@ export default function Home() {
     return rows;
   },[standings,teamNames,tableSearch,tableMinPoints,tableMinGD,tableView,tableSort]);
   useEffect(()=>{const ids=calculatorLeagueTeamStats.map(x=>String(x.team_id)).filter(Boolean);if(ids.length){setHomeTeamId(p=>ids.includes(p)?p:ids[0]);setAwayTeamId(p=>ids.includes(p)?p:(ids[1]||ids[0]));}else{setHomeTeamId("");setAwayTeamId("");}},[calculatorLeagueTeamStats]);
-  const leagueAverages=useMemo(()=>{const s=(k:string)=>teamStats.reduce((v,x)=>v+n(x[k]),0);const hp=s("home_played"),ap=s("away_played"),hg=s("home_goals_for"),ag=s("away_goals_for"),hxg=s("home_xg"),axg=s("away_xg");return {homePlayed:hp,home:hp?hg/hp:0,away:ap?ag/ap:0,overall:hp?(hg+ag)/hp:0,homeXg:hp?hxg/hp:0,awayXg:ap?axg/ap:0};},[teamStats]);
+  const leagueAverages=useMemo(()=>{const s=(k:string)=>teamStats.reduce((v,x)=>v+n(x[k]),0);const hp=s("home_played"),ap=s("away_played"),hg=s("home_goals_for"),ag=s("away_goals_for");const hx=teamStats.filter(x=>x.home_xg!=null&&x.home_xg!==""&&n(x.home_played)>0),ax=teamStats.filter(x=>x.away_xg!=null&&x.away_xg!==""&&n(x.away_played)>0);const hxp=hx.reduce((v,x)=>v+n(x.home_played),0),axp=ax.reduce((v,x)=>v+n(x.away_played),0);return {homePlayed:hp,awayPlayed:ap,home:hp?hg/hp:0,away:ap?ag/ap:0,overall:hp?(hg+ag)/hp:0,homeXg:hxp?hx.reduce((v,x)=>v+n(x.home_xg),0)/hxp:0,awayXg:axp?ax.reduce((v,x)=>v+n(x.away_xg),0)/axp:0};},[teamStats]);
   const homeTeam=calculatorLeagueTeamStats.find(x=>String(x.team_id)===homeTeamId),awayTeam=calculatorLeagueTeamStats.find(x=>String(x.team_id)===awayTeamId);
   const rate=(r:Row|undefined,f:string,p:string)=>!r||!n(r[p])||r[f]===null||r[f]===undefined||r[f]===""?null:n(r[f])/n(r[p]);
   // xG is optional provider data. Keep the xG option, but fall back to real goals
@@ -600,15 +600,16 @@ export default function Home() {
         </div>)}
 
          
+         {tab==="dixon-coles"&&(
         <div className="card span12">
-          <h2>Historical model evaluation</h2>
+          <h2>Dixon–Coles chronological validation</h2>
           <p className="small">Use the chronological backtest to compare goal-estimation errors on later matches. Training must only use matches available before each test date. Avoid judging a model on the same matches used to fit it.</p>
           <button className="matchopen" onClick={runChronologicalBacktest} disabled={backtestBusy}>{backtestBusy?"Running chronological test…":"Run chronological model validation"}</button>
           {backtestError&&<div className="notice error" role="alert">{backtestError}</div>}
           {backtestResult&&<div className="stats"><Stat value={backtestResult.tested.toLocaleString()} label="Out-of-sample matches"/><Stat value={backtestResult.goalMae.toFixed(3)} label="Mean goal MAE"/><Stat value={backtestResult.skipped.toLocaleString()} label="Skipped / insufficient data"/><Stat value={backtestResult.trainingEnd.toString()} label="Training boundary"/></div>}
           <p className="small">The report is for model-quality evaluation only. Results are not guarantees, and a small test sample should be treated cautiously.</p>
+         )}
         </div>
-        <div className="card span12"><h2>Model notes</h2><p className="muted">Poisson models goal counts. Dixon–Coles adds a low-score adjustment. xG describes shot quality when provider data exists. Elo is a team-strength rating and is not itself a goal-count model. Keep these methods separate when evaluating their strengths and limitations.</p></div>
       </section>}
       <footer className="footer">FOOTBALL · 2026/27 · Statistical information and educational modelling.</footer>
     </div>
