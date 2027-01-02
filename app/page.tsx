@@ -97,7 +97,7 @@ function probabilities(grid: number[][]) {
  let t=0,hp=0,d=0,ap=0,bt=0,o15=0,o25=0,o35=0,h05=0,h15=0,h3=0,a05=0,a15=0,a3=0;
  grid.forEach((r,h)=>r.forEach((p,a)=>{t+=p;if(h>a)hp+=p;else if(h===a)d+=p;else ap+=p;if(h&&a)bt+=p;if(h+a>=2)o15+=p;if(h+a>=3)o25+=p;if(h+a>=4)o35+=p;if(h>=1)h05+=p;if(h>=2)h15+=p;if(h>=3)h3+=p;if(a>=1)a05+=p;if(a>=2)a15+=p;if(a>=3)a3+=p;}));
  const q=(v:number)=>t?v/t:0;
- return {home:q(hp),draw:q(d),away:q(ap),bttsYes:q(bt),bttsNo:q(t-bt),over15:q(o15),under15:q(t-o15),over25:q(o25),under25:q(t-o25),over35:q(o35),under35:q(t-o35),home05:q(h05),home15:q(h15),home3:q(h3),away05:q(a05),away15:q(a15),away3:q(a3)};
+ return {home:q(hp),draw:q(d),away:q(ap),bttsYes:q(bt),bttsNo:q(t-bt),atLeastOneScores:q(t-(grid[0]?.[0]||0)),neitherScores:q(grid[0]?.[0]||0),over15:q(o15),under15:q(t-o15),over25:q(o25),under25:q(t-o25),over35:q(o35),under35:q(t-o35),home05:q(h05),home15:q(h15),home3:q(h3),away05:q(a05),away15:q(a15),away3:q(a3)};
 }
 
 function fitDixonColes(matches: Row[], leagueHome: number, leagueAway: number, halfLifeDays = 180) {
@@ -742,7 +742,7 @@ function ModelReport({grid,lambdaHome,lambdaAway,outcomeOverride,modelName,sampl
       <Stat value={expectedHome.toFixed(2)} label="Expected home goals"/>
       <Stat value={expectedAwayExact.toFixed(2)} label="Expected away goals"/>
       <Stat value={pct(summary.bttsYes)} label="Both teams score"/>
-      <Stat value={pct(summary.bttsNo)} label="At least one team fails to score"/>
+      <Stat value={pct(summary.atLeastOneScores)} label="At least one team scores"/><Stat value={pct(summary.neitherScores)} label="Neither team scores"/>
       <Stat value={pct(summary.home05)} label="Home team scores 1+"/>
       <Stat value={pct(summary.away05)} label="Away team scores 1+"/>
       <Stat value={pct(summary.over15)} label="Total goals 2+ (over 1.5)"/>
@@ -761,7 +761,7 @@ function ModelReport({grid,lambdaHome,lambdaAway,outcomeOverride,modelName,sampl
     <h3 className="result-heading">Full exact-score probability matrix</h3>
     <div className="tablewrap"><table><thead><tr><th>Home \ Away</th>{grid[0].map((_,a)=><th className="num" key={a}>{a}</th>)}</tr></thead><tbody>{matrix.map(row=><tr key={row.h}><th>{row.h}</th>{row.values.map(cell=><td className="num" key={cell.a}>{pct(cell.p/total)}</td>)}</tr>)}</tbody></table></div>
     <h3 className="result-heading">Model confidence and uncertainty</h3>
-    <div className="stats"><Stat value={sampleCount.toLocaleString()} label="Relevant historical team matches"/><Stat value={totalSd.toFixed(2)} label="Total-goals standard deviation"/><Stat value={pct(Math.max(0,1-(1-total)))} label="Captured score-grid probability mass"/><Stat value={total.toFixed(4)} label="Unnormalised grid mass"/></div>
+    <div className="stats"><Stat value={sampleCount.toLocaleString()} label="Relevant historical team matches"/><Stat value={totalSd.toFixed(2)} label="Total-goals standard deviation"/><Stat value={pct(1)} label="Normalised score-grid mass"/><Stat value={total.toFixed(4)} label="Unnormalised grid mass"/></div>
     <p className="small">Uncertainty is shown as the spread of the modelled total-goal distribution, not as a guarantee or a subjective confidence score. Sample size indicates available historical support.</p>
     <h3 className="result-heading">Historical accuracy and calibration</h3>
     {historical&&historical.tested>0&&historical.accuracy!==undefined?<><p className="small">Out-of-sample chronological evaluation · {historical.label} · {historical.tested.toLocaleString()} tested matches.</p><div className="stats"><Stat value={pct(historical.accuracy)} label="1X2 classification accuracy"/><Stat value={historical.brier?.toFixed(4)??"—"} label="Multiclass Brier score (lower is better)"/><Stat value={historical.logLoss?.toFixed(4)??"—"} label="Log loss (lower is better)"/><Stat value={historical.ece!==undefined?pct(historical.ece):"—"} label="Expected calibration error (lower is better)"/></div></>:<div className="notice">No out-of-sample accuracy or calibration result is available for this model yet. Run the chronological validation in the Dixon–Coles tab; the current backtest reports Dixon–Coles and goal-rate baselines, not a separately validated xG or Elo model.</div>}
