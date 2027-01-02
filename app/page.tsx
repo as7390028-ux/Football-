@@ -729,10 +729,10 @@ export default function Home() {
       .model-section-title>span{font-size:10px;color:#777;font-weight:800;padding-top:3px}
       .model-section-title h3{font-size:14px;margin:0 0 4px;letter-spacing:-.2px}
       .model-metric-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px}
-      .model-metric{min-width:0;padding:15px;background:#181818;border:1px solid #303030;border-radius:9px}
+      .model-metric{min-width:0;padding:10px;background:#181818;border:1px solid #303030;border-radius:8px}
       .model-metric-primary{background:#202020;border-color:#505050}
       .model-metric span,.model-metric small{display:block;color:#aaa;font-size:10px;line-height:1.45}
-      .model-metric strong{display:block;font-size:25px;letter-spacing:-1px;font-variant-numeric:tabular-nums;margin:9px 0 5px;color:#f5f5f5}
+      .model-metric strong{display:block;font-size:20px;letter-spacing:-.6px;font-variant-numeric:tabular-nums;margin:5px 0 3px;color:#f5f5f5}
       .model-metric small{color:#777}
       .model-empty{padding:17px;background:#181818;border:1px dashed #454545;border-radius:9px}
       .model-empty strong{font-size:13px}
@@ -744,7 +744,7 @@ export default function Home() {
       .model-coverage strong{font-size:17px;letter-spacing:-.4px;margin-bottom:5px}
       .model-coverage span{font-size:10px;color:#999;line-height:1.5}
       .model-disclaimer{margin:0;padding-top:14px;border-top:1px solid #292929;color:#858585;font-size:10px;line-height:1.7}
-      @media(max-width:700px){.model-report-head{padding:18px 15px;display:block}.model-report-head h2{font-size:22px}.model-status{display:inline-flex;margin-top:12px}.model-report-body{padding:17px 14px}.model-metric-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}.model-metric{padding:12px}.model-metric strong{font-size:22px}.model-coverage{grid-template-columns:1fr}.model-coverage>div+div{border-left:0;border-top:1px solid #303030}.model-coverage>div{padding:12px;display:flex;justify-content:space-between;gap:12px;align-items:center}.model-coverage strong{margin:0}.model-coverage span{text-align:right;max-width:55%}}
+      @media(max-width:700px){.model-report-head{padding:18px 15px;display:block}.model-report-head h2{font-size:22px}.model-status{display:inline-flex;margin-top:12px}.model-report-body{padding:17px 14px}.model-metric-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}.model-metric{padding:9px}.model-metric strong{font-size:18px}.model-coverage{grid-template-columns:1fr}.model-coverage>div+div{border-left:0;border-top:1px solid #303030}.model-coverage>div{padding:12px;display:flex;justify-content:space-between;gap:12px;align-items:center}.model-coverage strong{margin:0}.model-coverage span{text-align:right;max-width:55%}}
       `}
     
 </style>
@@ -788,7 +788,6 @@ function ModelReport({grid,lambdaHome,lambdaAway,outcomeOverride,modelName,sampl
             <div className="model-metric"><span>Under 2.5 goals</span><strong>{pct(p.under25)}</strong></div>
             <div className="model-metric"><span>Over 3.5 goals</span><strong>{pct(p.over35)}</strong></div>
             <div className="model-metric"><span>Under 3.5 goals</span><strong>{pct(p.under35)}</strong></div>
-            <div className="model-metric"><span>Neither team scores (0–0)</span><strong>{pct(p.neitherScores)}</strong></div>
           </div>
           <h3 className="result-heading">Both teams to score</h3>
           <div className="model-metric-grid">
