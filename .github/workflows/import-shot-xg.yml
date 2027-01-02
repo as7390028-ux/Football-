@@ -1,6 +1,11 @@
 name: Import historical shot-level xG into Neon
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'scripts/export-neon-snapshots.mjs'
+      - '.github/workflows/import-shot-xg.yml'
 permissions:
   contents: write
 concurrency:
