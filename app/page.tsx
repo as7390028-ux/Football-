@@ -514,7 +514,7 @@ export default function Home() {
 
   const tabs: {id:Tab;label:string}[]=[{id:"overview",label:"Overview"},{id:"leagues",label:"League table"},{id:"teams",label:"Teams"},{id:"fixtures",label:"Fixtures & results"},{id:"league-stats",label:"League stats"},{id:"poisson",label:"Poisson"},{id:"dixon-coles",label:"Dixon–Coles"},{id:"xg",label:"xG"},{id:"elo",label:"Elo"},{id:"manual",label:"Manual data"}];
   return <main className="app">
-    <header className="top"><div className="topinner"><div className="brand">FOOTBALL<span>.</span></div><div className="season">SEASON 2026/27</div></div></header>
+    <header className="top"><div className="topinner"><div className="brand">FOOTBALL<span>.</span></div><div style={{display:"flex",alignItems:"center",gap:12}}><a href="/Football-/markets/" style={{color:"#eee",textDecoration:"none",border:"1px solid #444",borderRadius:24,padding:"8px 12px",fontSize:11,fontWeight:800,letterSpacing:".08em"}}>MARKET ANALYSIS ↗</a><div className="season">SEASON 2026/27</div></div></div></header>
     <div className="shell">
       <section className="hero"><div className="eyebrow">Football data & statistical models</div><h1>See the game<br/>through numbers.</h1><p>League standings, team performance, fixtures and transparent statistical modelling for the 2026/27 season.</p></section>
       <nav className="nav">{tabs.map(t=><button key={t.id} className={tab===t.id?"active":""} onClick={()=>setTab(t.id)}>{t.label}</button>)}</nav>
