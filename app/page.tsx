@@ -709,9 +709,7 @@ export default function Home() {
         .matchscore b{font-size:21px}
       }
       .team-identity{display:inline-flex;align-items:center;gap:9px;min-width:0}.team-crest{position:relative;display:inline-flex;align-items:center;justify-content:center;flex:0 0 27px;width:27px;height:27px;border-radius:50%;background:#292929;color:#eee;font-size:8px;font-weight:800;letter-spacing:.2px;overflow:hidden}.team-crest img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;padding:2px;background:#f4f4f4;border-radius:50%}.team-identity-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.matchscore .team-identity{justify-content:center}.matchscore .team-crest{width:34px;height:34px;flex-basis:34px}.matchscore .team-identity-name{white-space:normal}@media(max-width:700px){.team-crest{width:24px;height:24px;flex-basis:24px}.team-identity{gap:6px}}
-    `}
-    
-      /* Model report redesign: restrained, readable, mobile-first */
+          /* Model report redesign: restrained, readable, mobile-first */
       .model-report{grid-column:span 12;overflow:hidden;background:#101010;border:1px solid #343434;border-radius:14px}
       .model-report-head{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;padding:23px 24px;border-bottom:1px solid #303030;background:linear-gradient(120deg,#1c1c1c,#111)}
       .model-kicker{font-size:9px;letter-spacing:2px;color:#999;font-weight:800}
@@ -741,7 +739,8 @@ export default function Home() {
       .model-coverage span{font-size:10px;color:#999;line-height:1.5}
       .model-disclaimer{margin:0;padding-top:14px;border-top:1px solid #292929;color:#858585;font-size:10px;line-height:1.7}
       @media(max-width:700px){.model-report-head{padding:18px 15px;display:block}.model-report-head h2{font-size:22px}.model-status{display:inline-flex;margin-top:12px}.model-report-body{padding:17px 14px}.model-metric-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}.model-metric{padding:12px}.model-metric strong{font-size:22px}.model-coverage{grid-template-columns:1fr}.model-coverage>div+div{border-left:0;border-top:1px solid #303030}.model-coverage>div{padding:12px;display:flex;justify-content:space-between;gap:12px;align-items:center}.model-coverage strong{margin:0}.model-coverage span{text-align:right;max-width:55%}}
-
+      `}
+    
 </style>
   </main>;
 }
