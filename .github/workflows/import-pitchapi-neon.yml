@@ -1,12 +1,8 @@
 name: Import PitchAPI into Neon and publish snapshots
 on:
-  push:
-    branches: [main]
-    paths-ignore:
-      - "public/data/**"
   workflow_dispatch:
   schedule:
-    - cron: "25 */6 * * *"
+    - cron: "15 0 * * *"
 permissions:
   contents: write
   pages: write
