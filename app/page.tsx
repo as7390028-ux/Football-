@@ -163,6 +163,12 @@ function fitDixonColes(matches: Row[], leagueHome: number, leagueAway: number, h
   return {attack:Object.fromEntries(ids.map((id,i)=>[id,params[i]])),defence:Object.fromEntries(ids.map((id,i)=>[id,params[count+i]])),mu:params[2*count],homeAdv:params[2*count+1],rho:params[2*count+2],observations:observations.length,halfLifeDays};
 }
 
+function calculateEloRows(matches:Row[]) {
+  const games=matches.filter(m=>/finished|complete|completed|full time|ft/i.test(String(m.status||""))&&Number.isInteger(Number(m.home_score))&&Number.isInteger(Number(m.away_score))&&m.home_score!==null&&m.away_score!==null&&m.home_team_id&&m.away_team_id).sort((a,b)=>Date.parse(String(a.kickoff_at||""))-Date.parse(String(b.kickoff_at||"")));
+  const ratings=new Map<string,number>(),played=new Map<string,number>();
+  for(const m of games){const h=String(m.home_team_id),a=String(m.away_team_id),rh=ratings.get(h)??1500,ra=ratings.get(a)??1500;const expected=1/(1+Math.pow(10,-((rh+60)-ra)/400));const actual=Number(m.home_score)>Number(m.away_score)?1:Number(m.home_score)===Number(m.away_score)?.5:0;ratings.set(h,rh+24*(actual-expected));ratings.set(a,ra+24*((1-actual)-(1-expected)));played.set(h,(played.get(h)??0)+1);played.set(a,(played.get(a)??0)+1);}
+  return [...ratings.entries()].map(([id,rating])=>({id,rating,played:played.get(id)??0})).sort((a,b)=>b.rating-a.rating);
+}
 const validExpectedGoals=(home:number,away:number)=>Number.isFinite(home)&&Number.isFinite(away)&&home>0&&away>0;
 const pct = (v: number) => `${(v*100).toFixed(1)}%`;
 
@@ -235,6 +241,9 @@ export default function Home() {
   const calculatorLeagueTeamStats=useMemo(()=>allTeamStats.filter(t=>String(t.competition_id)===calculatorLeagueId),[allTeamStats,calculatorLeagueId]);
   const calculatorLeagueAverages=useMemo(()=>{const sum=(k:string)=>calculatorLeagueTeamStats.reduce((v,x)=>v+n(x[k]),0);const hp=sum("home_played"),ap=sum("away_played"),hg=sum("home_goals_for"),ag=sum("away_goals_for"),hxg=sum("home_xg"),axg=sum("away_xg");return {homePlayed:hp,awayPlayed:ap,home:hp?hg/hp:0,away:ap?ag/ap:0,overall:hp?(hg+ag)/hp:0,homeXg:hp?hxg/hp:0,awayXg:ap?axg/ap:0};},[calculatorLeagueTeamStats]);
   const calculatorTeamNames=useMemo(()=>Object.fromEntries(allTeams.filter(t=>String(t.competition_id)===calculatorLeagueId).map(t=>[String(t.$id),t.name||t.short_name||t.$id])),[allTeams,calculatorLeagueId]);
+  const eloRows=useMemo(()=>calculateEloRows(calculatorMatches),[calculatorMatches]);
+  const eloHomeRow=eloRows.find(x=>x.id===homeTeamId);
+  const eloAwayRow=eloRows.find(x=>x.id===awayTeamId);
   const modelLeagueAverages=useMemo(()=>{const sum=(k:string)=>modelLeagueTeamStats.reduce((v,x)=>v+n(x[k]),0);const hp=sum("home_played"),ap=sum("away_played"),hg=sum("home_goals_for"),ag=sum("away_goals_for");return {homePlayed:hp,home:hp?hg/hp:0,away:ap?ag/ap:0,overall:hp?(hg+ag)/hp:0};},[modelLeagueTeamStats]);
   const allTeamNames=useMemo(()=>Object.fromEntries(allTeams.map(t=>[t.$id,t.name||t.short_name||t.$id])),[allTeams]);
   const directoryRows=useMemo<Array<Row & {team:Row}>>(()=>allTeamStats.map(s=>({...s,team:allTeams.find(t=>String(t.competition_id)===String(s.competition_id)&&String(s.team_id||"").endsWith("_"+String(t.provider_id||"")))})).filter((s):s is Row & {team:Row}=>Boolean(s.team)),[allTeamStats,allTeams]);
@@ -553,6 +562,12 @@ export default function Home() {
             <div className="lambda-grid"><div className="lambda"><span>{calculatorTeamNames[homeTeamId]||"Home"} · estimated goals</span><b>{modelLambdaHome.toFixed(2)}</b><small>Modelled home scoring rate</small></div><div className="lambda"><span>{calculatorTeamNames[awayTeamId]||"Away"} · estimated goals</span><b>{modelLambdaAway.toFixed(2)}</b><small>Modelled away scoring rate</small></div></div>
             <p className="small">These are expected-goal estimates from the selected input data and team strengths. They are not guaranteed results. The Dixon–Coles fit is used when sufficient completed-match history is available; otherwise the page uses the documented team-rate fallback.</p>
           </>}
+        </div>
+        <div className="card span12">
+          <div className="cardhead"><h2>Elo team-strength ratings</h2><span className="pill">Independent model</span></div>
+          <p className="small">Chronological replay of completed matches in this competition. Teams start at 1500; K=24 and a 60-point home advantage. Elo measures relative team strength, not expected goals.</p>
+          <div className="stats"><Stat value={eloHomeRow?eloHomeRow.rating.toFixed(0):"—"} label={(calculatorTeamNames[homeTeamId]||"Home")+" Elo"}/><Stat value={eloAwayRow?eloAwayRow.rating.toFixed(0):"—"} label={(calculatorTeamNames[awayTeamId]||"Away")+" Elo"}/><Stat value={eloRows.length.toLocaleString()} label="Rated teams"/><Stat value={calculatorMatches.filter(m=>/finished|complete|completed|full time|ft/i.test(String(m.status||""))&&m.home_score!==null&&m.away_score!==null).length.toLocaleString()} label="Completed matches replayed"/></div>
+          <div className="tablewrap"><table><thead><tr><th>Rank</th><th>Team</th><th className="num">Matches</th><th className="num">Elo</th></tr></thead><tbody>{eloRows.slice(0,12).map((x,i)=><tr key={x.id}><td>{i+1}</td><td className="team">{calculatorTeamNames[x.id]||x.id}</td><td className="num">{x.played}</td><td className="num">{x.rating.toFixed(0)}</td></tr>)}</tbody></table></div>
         </div>
         <div className="card span12">
           <h2>Team performance and xG data</h2>
