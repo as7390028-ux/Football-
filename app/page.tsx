@@ -797,7 +797,7 @@ function ModelReport({grid,lambdaHome,lambdaAway,outcomeOverride,modelName,sampl
           <h3 className="result-heading">Most probable exact scores</h3>
           <div className="model-score-grid">{rows.map(x=><div className="model-score-row" key={x.h+"-"+x.a}><strong>{x.h}–{x.a}</strong><span>{pct(x.v)}</span></div>)}</div>
         </>; })()}
-      </section>
+      </section>}
       <section className="model-section">
         <div className="model-section-title"><span>01</span><div><h3>Evaluation summary</h3><p>Assess model quality using chronological, out-of-sample matches.</p></div></div>
         {metrics ? <div className="model-metric-grid">
