@@ -66,30 +66,26 @@ async function main(){
    const data=(await api("/leagues/"+encodeURIComponent(league.id)+"/matches?season="+encodeURIComponent(season)+"&status=all")).data?.matches||[];
    const seen=new Map();
    for(const m of data){if(!m.home_team?.id||!m.away_team?.id)continue;const old=seen.get(String(m.id));if(!old||((Number.isInteger(m.score_home)&&Number.isInteger(m.score_away))?1:0)>((Number.isInteger(old.score_home)&&Number.isInteger(old.score_away))?1:0))seen.set(String(m.id),m)}
-   // A double round-robin league has at most one fixture per home/away team pair.
-   // Provider feeds can retain rescheduled/duplicate fixture IDs; keep the strongest current record.
-   const byPair=new Map();
-   const priority=m=>{const s=norm(m.status);if(Number.isInteger(m.score_home)&&Number.isInteger(m.score_away)||s==="finished"||s==="fulltime")return 4;if(s==="live"||s==="inplay"||s==="in progress")return 3;if(s==="not started"||s==="scheduled"||s==="upcoming")return 2;if(s==="postponed"||s==="cancelled"||s==="canceled")return 1;return 0};
-   for(const m of seen.values()){
-    const key=String(m.home_team.id)+"_"+String(m.away_team.id);
-    const old=byPair.get(key);
-    if(!old||priority(m)>priority(old)||(priority(m)===priority(old)&&String(m.time_utc||m.date||"")>String(old.time_utc||old.date||"")))byPair.set(key,m);
-   }
-   const fixtures=[...byPair.values()];
-   const keepIds=fixtures.map(m=>String(m.id));
-   if(keepIds.length){
-    await pool.query("DELETE FROM team_match_stats WHERE row_data->>'competition_id'=$1 AND NOT (row_data->>'match_id'=ANY($2::text[]))",[String(league.id),keepIds]);
-    await pool.query("DELETE FROM matches WHERE row_data->>'competition_id'=$1 AND NOT (id=ANY($2::text[]))",[String(league.id),keepIds]);
-   }
-   console.log(league.name+": "+seen.size+" provider IDs, "+fixtures.length+" unique home/away fixtures; removed "+(seen.size-fixtures.length)+" duplicates");
+   // Keep each provider match ID independently; never delete historical rows.
+   const fixtures=[...seen.values()];
+   console.log(league.name+": "+fixtures.length+" provider match IDs; refreshing upcoming and recent completed matches");
    const table=new Map();
+   const cutoff=Date.now()-48*60*60*1000;
+   const now=Date.now();
    for(const m of fixtures){
+    const status=norm(m.status);
+    const kickoffValue=m.time_utc||(m.date?m.date+"T00:00:00Z":null);
+    const kickoffMs=kickoffValue?Date.parse(kickoffValue):NaN;
+    const completed=(status==="finished"||status==="fulltime"||status==="after extra time"||status==="after penalties")&&Number.isInteger(m.score_home)&&Number.isInteger(m.score_away);
+    const upcoming=(status==="not started"||status==="upcoming"||status==="scheduled")&&Number.isFinite(kickoffMs)&&kickoffMs>=now&&m.score_home==null&&m.score_away==null;
+    const recentCompleted=completed&&Number.isFinite(kickoffMs)&&kickoffMs>=cutoff&&kickoffMs<=now+6*60*60*1000;
+    if(!upcoming&&!recentCompleted) continue;
     for(const t of [m.home_team,m.away_team]){const id=code+"_"+t.id;await save("teams",id,{provider_id:t.id,name:t.name,short_name:t.short_name||t.name,competition_id:String(league.id),season});written++}
     const kickoff=m.time_utc|| (m.date?m.date+"T00:00:00Z":null);if(!kickoff)continue;
     const matchRow={provider_id:m.id,competition_id:String(league.id),season,home_team_id:code+"_"+m.home_team.id,away_team_id:code+"_"+m.away_team.id,kickoff_at:new Date(kickoff).toISOString(),status:m.status||"unknown",home_score:Number.isInteger(m.score_home)?m.score_home:null,away_score:Number.isInteger(m.score_away)?m.score_away:null};
     await save("matches",m.id,matchRow);written++;
     const statHomeId=String(m.id)+"_home",statAwayId=String(m.id)+"_away";
-    if((norm(m.status)==="finished"||norm(m.status)==="fulltime"||(Number.isInteger(m.score_home)&&Number.isInteger(m.score_away)))&&(!existingStats.has(statHomeId)||!existingStats.has(statAwayId))){
+    if(recentCompleted&&(!existingStats.has(statHomeId)||!existingStats.has(statAwayId))){
      await sleep(120);
      try{
       const statPayload=await api("/matches/"+encodeURIComponent(m.id)+"/stats");
@@ -112,6 +108,22 @@ async function main(){
      }
     }
    }
+   // Rebuild standings from every completed match already stored for this competition.
+   table.clear();
+   const storedMatches=await pool.query("SELECT row_data FROM matches WHERE row_data->>'competition_id'=$1",[String(league.id)]);
+   for(const record of storedMatches.rows){
+    const match=record.row_data;
+    if(!Number.isInteger(match.home_score)||!Number.isInteger(match.away_score)||!match.home_team_id||!match.away_team_id) continue;
+    const homeId=String(match.home_team_id).startsWith(code+"_")?String(match.home_team_id).slice(code.length+1):String(match.home_team_id);
+    const awayId=String(match.away_team_id).startsWith(code+"_")?String(match.away_team_id).slice(code.length+1):String(match.away_team_id);
+    for(const [tid,gf,ga,venue] of [[homeId,match.home_score,match.away_score,"home"],[awayId,match.away_score,match.home_score,"away"]]){
+     const s=table.get(tid)||{played:0,won:0,drawn:0,lost:0,gf:0,ga:0,points:0,homePlayed:0,homeGF:0,homeGA:0,awayPlayed:0,awayGF:0,awayGA:0};
+     s.played++;s.gf+=gf;s.ga+=ga;if(gf>ga){s.won++;s.points+=3}else if(gf===ga){s.drawn++;s.points++}else s.lost++;
+     if(venue==="home"){s.homePlayed++;s.homeGF+=gf;s.homeGA+=ga}else{s.awayPlayed++;s.awayGF+=gf;s.awayGA+=ga}
+     table.set(tid,s);
+    }
+   }
+   console.log(league.name+": standings rebuilt from "+storedMatches.rows.length+" stored matches");
    for(const [tid,s] of table){
     const teamId=code+"_"+tid;const row={competition_id:String(league.id),team_id:teamId,played:s.played,won:s.won,drawn:s.drawn,lost:s.lost,goals_for:s.gf,goals_against:s.ga,goal_difference:s.gf-s.ga,points:s.points,updated_at:new Date().toISOString()};
     await save("standings",code+"_"+tid,row);written++;
