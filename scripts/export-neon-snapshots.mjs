@@ -2,7 +2,7 @@ import pg from "pg";
 import fs from "node:fs/promises";
 import path from "node:path";
 const pool=new pg.Pool({connectionString:process.env.DATABASE_URL,ssl:{rejectUnauthorized:false},max:1});
-const tables=["competitions","teams","matches","team_match_stats","standings","team_season_stats","shots"];
+const tables=["competitions","teams","matches","team_match_stats","standings","team_season_stats"];
 try{
  const dir=path.join(process.cwd(),"public","data");await fs.mkdir(dir,{recursive:true});
  for(const table of tables){
