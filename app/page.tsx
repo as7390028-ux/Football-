@@ -608,8 +608,7 @@ export default function Home() {
           {backtestError&&<div className="notice error" role="alert">{backtestError}</div>}
           {backtestResult&&<div className="stats"><Stat value={backtestResult.tested.toLocaleString()} label="Out-of-sample matches"/><Stat value={backtestResult.goalMae.toFixed(3)} label="Mean goal MAE"/><Stat value={backtestResult.skipped.toLocaleString()} label="Skipped / insufficient data"/><Stat value={backtestResult.trainingEnd.toString()} label="Training boundary"/></div>}
           <p className="small">The report is for model-quality evaluation only. Results are not guarantees, and a small test sample should be treated cautiously.</p>
-         )}
-        </div>
+        </div>)}
       </section>}
       <footer className="footer">FOOTBALL · 2026/27 · Statistical information and educational modelling.</footer>
     </div>
