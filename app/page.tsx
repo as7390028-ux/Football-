@@ -3,8 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 type Row = Record<string, any> & { $id: string };
-type Tab = "overview" | "leagues" | "teams" | "fixtures" | "models" | "manual";
-type ModelTab = "poisson" | "dixon-coles" | "xg" | "elo";
+type Tab = "overview" | "leagues" | "teams" | "fixtures" | "poisson" | "dixon-coles" | "xg" | "elo" | "manual";
 const SEASON = "2026/2027";
 const LEAGUES = ["Premier League","La Liga","Bundesliga","Serie A","Ligue 1","UEFA Champions League","UEFA Europa League","UEFA Conference League","Turkish Süper Lig","Eredivisie","Saudi Pro League"];
 const query = (method: string, attribute: string, values: unknown[]) => JSON.stringify({ method, attribute, values });
@@ -175,7 +174,6 @@ const pct = (v: number) => `${(v*100).toFixed(1)}%`;
 
 export default function Home() {
   const [tab,setTab]=useState<Tab>("overview");
-  const [modelTab,setModelTab]=useState<ModelTab>("poisson");
   const [competitions,setCompetitions]=useState<Row[]>([]);
   const [selected,setSelected]=useState("");
   const [matchesTotal,setMatchesTotal]=useState(0);
@@ -508,7 +506,7 @@ export default function Home() {
     finally {setBacktestBusy(false);}
   };
 
-  const tabs: {id:Tab;label:string}[]=[{id:"overview",label:"Overview"},{id:"leagues",label:"Leagues"},{id:"teams",label:"Teams"},{id:"fixtures",label:"Fixtures & results"},{id:"models",label:"Model lab"},{id:"manual",label:"Manual data"}];
+  const tabs: {id:Tab;label:string}[]=[{id:"overview",label:"Overview"},{id:"leagues",label:"Leagues"},{id:"teams",label:"Teams"},{id:"fixtures",label:"Fixtures & results"},{id:"poisson",label:"Poisson"},{id:"dixon-coles",label:"Dixon–Coles"},{id:"xg",label:"xG"},{id:"elo",label:"Elo"},{id:"manual",label:"Manual data"}];
   return <main className="app">
     <header className="top"><div className="topinner"><div className="brand">FOOTBALL<span>.</span></div><div className="season">SEASON 2026/27</div></div></header>
     <div className="shell">
@@ -555,9 +553,9 @@ export default function Home() {
         </div>}
 
         </section>}
-      {tab==="models"&&<section className="grid">
+      {(tab==="poisson"||tab==="dixon-coles"||tab==="xg"||tab==="elo")&&<section className="grid">
         <div className="card span12">
-          <div className="cardhead"><h2>Model Lab</h2><label className="small">Competition <select aria-label="Select competition for Model Lab" value={calculatorLeagueId} onChange={e=>setCalculatorLeagueId(e.target.value)}><option value="">Select a competition</option>{competitions.map(c=><option key={c.$id} value={c.$id}>{c.name}</option>)}</select></label></div>
+          <div className="cardhead"><h2>{tab==="poisson"?"Poisson model":tab==="dixon-coles"?"Dixon–Coles model":tab==="xg"?"xG model":"Elo model"}</h2><label className="small">Competition <select aria-label="Select competition for Model Lab" value={calculatorLeagueId} onChange={e=>setCalculatorLeagueId(e.target.value)}><option value="">Select a competition</option>{competitions.map(c=><option key={c.$id} value={c.$id}>{c.name}</option>)}</select></label></div>
           <p className="small">Educational football modelling using the published 2026/27 match and team-stat data. Each model is shown separately and uses real records; missing inputs are labelled rather than fabricated.</p>
           <div className="stats"><Stat value={calculatorLeagueAverages.overall.toFixed(2)} label="Goals per match"/><Stat value={calculatorLeagueAverages.home.toFixed(2)} label="Home goals / match"/><Stat value={calculatorLeagueAverages.away.toFixed(2)} label="Away goals / match"/><Stat value={calculatorLeagueTeamStats.length.toLocaleString()} label="Team-stat records"/></div>
                   <div className="model-controls">
@@ -566,34 +564,34 @@ export default function Home() {
             <label>Input data<select value={inputMode} onChange={e=>setInputMode(e.target.value)}><option value="goals">Goals scored / conceded</option><option value="xg">xG / xGA where available</option></select></label>
           </div>
         </div>
-        <div className="card span12">
+        {tab==="poisson"&&(<div className="card span12">
           <div className="cardhead"><h2>Poisson goal-rate model</h2><span className="pill">Live calculation</span></div>
           <p className="small">Poisson models goal counts using estimated scoring rates (lambda), built from team attack, opponent defence and competition scoring averages.</p>
           {homeTeamId===awayTeamId?<div className="notice">Choose two different teams.</div>:!validModel?<div className="notice">Model data is not available for this team pair yet. Check the selected competition and completed team statistics.</div>:<>
             <div className="lambda-grid"><div className="lambda"><span>{calculatorTeamNames[homeTeamId]||"Home"} · estimated goals</span><b>{modelLambdaHome.toFixed(2)}</b><small>Modelled home scoring rate</small></div><div className="lambda"><span>{calculatorTeamNames[awayTeamId]||"Away"} · estimated goals</span><b>{modelLambdaAway.toFixed(2)}</b><small>Modelled away scoring rate</small></div></div>
             <p className="small">These are expected-goal estimates from the selected input data and team strengths. They are not guaranteed results. The Dixon–Coles fit is used when sufficient completed-match history is available; otherwise the page uses the documented team-rate fallback.</p>
           </>}
-        </div>
-        <div className="card span12"><div className="cardhead"><h2>Dixon–Coles model</h2><span className="pill">Low-score adjustment</span></div><p className="small">Dixon–Coles extends independent Poisson goal rates with a correction for low-scoring outcomes. Rho controls the adjustment; it is fitted from completed match history when enough data is available.</p>{validModel?<><div className="lambda-grid"><div className="lambda"><span>Home expected goals</span><b>{modelLambdaHome.toFixed(3)}</b></div><div className="lambda"><span>Away expected goals</span><b>{modelLambdaAway.toFixed(3)}</b></div></div><div className="stats"><Stat value={calculatorRho.toFixed(3)} label="Low-score rho"/><Stat value={fittedCalculator?fittedCalculator.observations.toLocaleString():"—"} label="Fitted matches"/><Stat value={fittedCalculator?"Fitted":"Fallback"} label="Parameter status"/><Stat value="180 days" label="Time-decay half-life"/></div></>:<div className="notice">Select a competition and two different teams with valid data.</div>}</div>
-        <div className="card span12">
+        </div>)}
+        {tab==="dixon-coles"&&(<div className="card span12"><div className="cardhead"><h2>Dixon–Coles model</h2><span className="pill">Low-score adjustment</span></div><p className="small">Dixon–Coles extends independent Poisson goal rates with a correction for low-scoring outcomes. Rho controls the adjustment; it is fitted from completed match history when enough data is available.</p>{validModel?<><div className="lambda-grid"><div className="lambda"><span>Home expected goals</span><b>{modelLambdaHome.toFixed(3)}</b></div><div className="lambda"><span>Away expected goals</span><b>{modelLambdaAway.toFixed(3)}</b></div></div><div className="stats"><Stat value={calculatorRho.toFixed(3)} label="Low-score rho"/><Stat value={fittedCalculator?fittedCalculator.observations.toLocaleString():"—"} label="Fitted matches"/><Stat value={fittedCalculator?"Fitted":"Fallback"} label="Parameter status"/><Stat value="180 days" label="Time-decay half-life"/></div></>:<div className="notice">Select a competition and two different teams with valid data.</div>}</div>
+        {tab==="elo"&&(<div className="card span12">
           <div className="cardhead"><h2>Elo team-strength ratings</h2><span className="pill">Independent model</span></div>
           <p className="small">Chronological replay of completed matches in this competition. Teams start at 1500; K=24 and a 60-point home advantage. Elo measures relative team strength, not expected goals.</p>
           <div className="stats"><Stat value={eloHomeRow?eloHomeRow.rating.toFixed(0):"—"} label={(calculatorTeamNames[homeTeamId]||"Home")+" Elo"}/><Stat value={eloAwayRow?eloAwayRow.rating.toFixed(0):"—"} label={(calculatorTeamNames[awayTeamId]||"Away")+" Elo"}/><Stat value={eloRows.length.toLocaleString()} label="Rated teams"/><Stat value={calculatorMatches.filter(m=>/finished|complete|completed|full time|ft/i.test(String(m.status||""))&&m.home_score!==null&&m.away_score!==null).length.toLocaleString()} label="Completed matches replayed"/></div>
           <div className="tablewrap"><table><thead><tr><th>Rank</th><th>Team</th><th className="num">Matches</th><th className="num">Elo</th></tr></thead><tbody>{eloRows.slice(0,12).map((x,i)=><tr key={x.id}><td>{i+1}</td><td className="team">{calculatorTeamNames[x.id]||x.id}</td><td className="num">{x.played}</td><td className="num">{x.rating.toFixed(0)}</td></tr>)}</tbody></table></div>
-        </div>
-        <div className="card span12">
+        </div>)})}
+        {tab==="xg"&&(<div className="card span12">
           <div className="cardhead"><h2>Expected Goals (xG) model</h2><span className="pill">{xgAvailable?"Inputs available":"Incomplete inputs"}</span></div>
           <p className="small">xG measures chance quality using provider expected-goal and expected-goals-against fields. Estimates are shown only when the selected teams have usable source data.</p>
           <div className="stats"><Stat value={calculatorLeagueAverages.homeXg?calculatorLeagueAverages.homeXg.toFixed(2):"—"} label="Competition home xG"/><Stat value={calculatorLeagueAverages.awayXg?calculatorLeagueAverages.awayXg.toFixed(2):"—"} label="Competition away xG"/><Stat value={xgAvailable?"Available":"Incomplete"} label="Selected pair data"/><Stat value={calculatorLeagueTeamStats.filter(t=>t.home_xg!==null&&t.home_xg!==undefined&&t.away_xg!==null&&t.away_xg!==undefined).length.toLocaleString()} label="Teams with xG fields"/></div>
           <div className="tablewrap"><table><thead><tr>{["Team","Home xG / match","Away xG / match","Home xGA / match","Away xGA / match"].map((v,i)=><th className={i?"num":""} key={v}>{v}</th>)}</tr></thead><tbody>{calculatorLeagueTeamStats.map(t=><tr key={t.$id}><td className="team">{calculatorTeamNames[String(t.team_id)]||t.team_id}</td>{[[t.home_xg,t.home_played],[t.away_xg,t.away_played],[t.home_xga,t.home_played],[t.away_xga,t.away_played]].map(([v,p],i)=><td className="num" key={i}>{v===null||v===undefined||v===""||!n(p)?"—":(n(v)/n(p)).toFixed(2)}</td>)}</tr>)}</tbody></table></div>
           {validModel&&xgAvailable?<div className="lambda-grid"><div className="lambda"><span>Home xG-based estimate</span><b>{xgLambdaHome.toFixed(2)}</b></div><div className="lambda"><span>Away xG-based estimate</span><b>{xgLambdaAway.toFixed(2)}</b></div></div>:<div className="notice">Complete xG/xGA inputs are not available for both selected teams. Missing values are not invented.</div>}
-        </div>
+        </div>)}
 
          <div className="card span12">
           <p className="small">Per-match scoring, conceding and provider xG figures for the selected competition. A dash means the source did not supply that field.</p>
           <div className="tablewrap"><table><thead><tr>{["Team","Home goals","Away goals","Home conceded","Away conceded","Home xG","Away xG","Home xGA","Away xGA"].map((v,i)=><th className={i?"num":""} key={v}>{v}</th>)}</tr></thead><tbody>{calculatorLeagueTeamStats.map(t=><tr key={t.$id}><td className="team">{calculatorTeamNames[String(t.team_id)]||t.team_id}</td>{[[t.home_goals_for,t.home_played],[t.away_goals_for,t.away_played],[t.home_goals_against,t.home_played],[t.away_goals_against,t.away_played],[t.home_xg,t.home_played],[t.away_xg,t.away_played],[t.home_xga,t.home_played],[t.away_xga,t.away_played]].map(([v,p],i)=><td className="num" key={i}>{v===null||v===undefined||v===""||!n(p)?"—":(n(v)/n(p)).toFixed(2)}</td>)}</tr>)}</tbody></table></div>
         </div>
-        <div className="card span12">
+        {tab==="poisson"&&(<div className="card span12">
           <div className="cardhead"><h2>Educational model comparison</h2><span className="pill">Performance & distributions</span></div>
           <p className="small">Compare each method's expected scoring rates and most frequent score patterns. These are descriptive statistical outputs, not betting-market recommendations. Select two different teams to calculate.</p>
           {!validModel?<div className="notice">Choose two different teams with valid competition data to calculate model summaries.</div>:<>
@@ -615,7 +613,7 @@ export default function Home() {
             {eloHomeRow&&eloAwayRow?<div className="stats"><Stat value={eloHomeRow.rating.toFixed(0)} label={(calculatorTeamNames[homeTeamId]||"Home")+" Elo rating"}/><Stat value={eloAwayRow.rating.toFixed(0)} label={(calculatorTeamNames[awayTeamId]||"Away")+" Elo rating"}/><Stat value={(eloHomeRow.rating-eloAwayRow.rating>0?"+":"")+(eloHomeRow.rating-eloAwayRow.rating).toFixed(0)} label="Home rating difference"/><Stat value={Math.abs(eloHomeRow.rating-eloAwayRow.rating).toFixed(0)} label="Absolute strength gap"/></div>:<div className="notice">Elo ratings are not available for both selected teams.</div>}
             <p className="small">Elo is a relative strength rating and does not directly estimate goals. Poisson and Dixon–Coles use goal-count models; xG uses provider chance-quality data. Compare them using the chronological validation report below rather than treating one output as certain.</p>
           </>}
-        </div>
+        </div>)}
         <div className="card span12">
           <h2>Historical model evaluation</h2>
           <p className="small">Use the chronological backtest to compare goal-estimation errors on later matches. Training must only use matches available before each test date. Avoid judging a model on the same matches used to fit it.</p>
