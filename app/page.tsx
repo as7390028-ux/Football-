@@ -710,6 +710,12 @@ export default function Home() {
       }
       .team-identity{display:inline-flex;align-items:center;gap:9px;min-width:0}.team-crest{position:relative;display:inline-flex;align-items:center;justify-content:center;flex:0 0 27px;width:27px;height:27px;border-radius:50%;background:#292929;color:#eee;font-size:8px;font-weight:800;letter-spacing:.2px;overflow:hidden}.team-crest img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;padding:2px;background:#f4f4f4;border-radius:50%}.team-identity-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.matchscore .team-identity{justify-content:center}.matchscore .team-crest{width:34px;height:34px;flex-basis:34px}.matchscore .team-identity-name{white-space:normal}@media(max-width:700px){.team-crest{width:24px;height:24px;flex-basis:24px}.team-identity{gap:6px}}
           /* Model report redesign: restrained, readable, mobile-first */
+      .prediction-dashboard{padding:16px;background:#0b0b0b;border:1px solid #333;border-radius:12px}
+      .model-score-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+      .model-score-row{display:flex;justify-content:space-between;gap:12px;padding:11px 13px;background:#191919;border:1px solid #303030;border-radius:8px;font-size:13px}
+      .model-score-row span{font-variant-numeric:tabular-nums;color:#eee}
+      .prediction-dashboard .result-heading{margin:20px 0 10px;font-size:13px}
+      @media(max-width:600px){.prediction-dashboard{padding:11px}.prediction-dashboard .model-metric-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.model-score-grid{grid-template-columns:1fr}}
       .model-report{grid-column:span 12;overflow:hidden;background:#101010;border:1px solid #343434;border-radius:14px}
       .model-report-head{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;padding:23px 24px;border-bottom:1px solid #303030;background:linear-gradient(120deg,#1c1c1c,#111)}
       .model-kicker{font-size:9px;letter-spacing:2px;color:#999;font-weight:800}
@@ -758,6 +764,40 @@ function ModelReport({grid,lambdaHome,lambdaAway,outcomeOverride,modelName,sampl
       <span className="model-status">{metrics ? "Validation available" : "Awaiting validation"}</span>
     </header>
     <div className="model-report-body">
+      {grid && lambdaHome > 0 && lambdaAway > 0 && <section className="model-section prediction-dashboard">
+        <div className="model-section-title"><span>01</span><div><h3>Model probability breakdown</h3><p>Statistical goal and score distributions from the selected model inputs.</p></div></div>
+        {(() => { const p=probabilities(grid); const rows=grid.flatMap((r,h)=>r.map((v,a)=>({h,a,v}))).sort((a,b)=>b.v-a.v).slice(0,10); return <>
+          <div className="model-metric-grid">
+            <div className="model-metric model-metric-primary"><span>Expected home goals</span><strong>{lambdaHome.toFixed(2)}</strong></div>
+            <div className="model-metric"><span>Expected away goals</span><strong>{lambdaAway.toFixed(2)}</strong></div>
+            <div className="model-metric"><span>Expected total goals</span><strong>{(lambdaHome+lambdaAway).toFixed(2)}</strong></div>
+            <div className="model-metric"><span>Most likely score</span><strong>{rows[0] ? rows[0].h+"–"+rows[0].a : "—"}</strong></div>
+          </div>
+          <h3 className="result-heading">1X2 outcome distribution</h3>
+          <div className="model-metric-grid">
+            <div className="model-metric"><span>Home win</span><strong>{pct(outcomeOverride?.home ?? p.home)}</strong></div>
+            <div className="model-metric"><span>Draw</span><strong>{pct(outcomeOverride?.draw ?? p.draw)}</strong></div>
+            <div className="model-metric"><span>Away win</span><strong>{pct(outcomeOverride?.away ?? p.away)}</strong></div>
+            <div className="model-metric"><span>At least one team scores</span><strong>{pct(p.atLeastOneScores)}</strong></div>
+          </div>
+          <h3 className="result-heading">Total-goal distribution</h3>
+          <div className="model-metric-grid">
+            <div className="model-metric"><span>Over 1.5 goals</span><strong>{pct(p.over15)}</strong><small>Under 1.5: {pct(p.under15)}</small></div>
+            <div className="model-metric"><span>Over 2.5 goals</span><strong>{pct(p.over25)}</strong><small>Under 2.5: {pct(p.under25)}</small></div>
+            <div className="model-metric"><span>Over 3.5 goals</span><strong>{pct(p.over35)}</strong><small>Under 3.5: {pct(p.under35)}</small></div>
+            <div className="model-metric"><span>Both teams score</span><strong>{pct(p.bttsYes)}</strong><small>Neither scores: {pct(p.neitherScores)}</small></div>
+          </div>
+          <h3 className="result-heading">Team scoring distribution</h3>
+          <div className="model-metric-grid">
+            <div className="model-metric"><span>Home scores 1+</span><strong>{pct(p.home05)}</strong><small>2+: {pct(p.home15)} · 3+: {pct(p.home3)}</small></div>
+            <div className="model-metric"><span>Away scores 1+</span><strong>{pct(p.away05)}</strong><small>2+: {pct(p.away15)} · 3+: {pct(p.away3)}</small></div>
+            <div className="model-metric"><span>Both teams score</span><strong>{pct(p.bttsYes)}</strong></div>
+            <div className="model-metric"><span>Neither team scores</span><strong>{pct(p.neitherScores)}</strong></div>
+          </div>
+          <h3 className="result-heading">Most probable exact scores</h3>
+          <div className="model-score-grid">{rows.map(x=><div className="model-score-row" key={x.h+"-"+x.a}><strong>{x.h}–{x.a}</strong><span>{pct(x.v)}</span></div>)}</div>
+        </>; })()}
+      </section>
       <section className="model-section">
         <div className="model-section-title"><span>01</span><div><h3>Evaluation summary</h3><p>Assess model quality using chronological, out-of-sample matches.</p></div></div>
         {metrics ? <div className="model-metric-grid">
