@@ -71,9 +71,9 @@ export default function ModelsPage(){
   const add=(id:string)=>{let v=totals.get(id);if(!v){v={xgFor:0,xgAgainst:0,xgotFor:0,shots:0,xgShots:0,matches:0};totals.set(id,v);}return v;};
   let covered=0;
   for(const match of fit?.games??[]){const rows=byMatch.get(match.provider_id)??[];if(!rows.length)continue;const find=(id:string)=>rows.find(r=>id.endsWith("_"+r.team_id));const h=find(match.home_team_id),a=find(match.away_team_id);if(!h&&!a)continue;covered++;
-   if(h){const s=add(match.home_team_id);s.xgFor+=Number(h.xg)||0;s.xgotFor+=Number(h.xgot)||0;s.shots+=Number(h.shots)||0;s.xgShots+=Number(h.xg_shots)||0;s.matches++;}
-   if(a){const s=add(match.away_team_id);s.xgFor+=Number(a.xg)||0;s.xgotFor+=Number(a.xgot)||0;s.shots+=Number(a.shots)||0;s.xgShots+=Number(a.xg_shots)||0;s.matches++;}
-   if(h&&a){add(match.home_team_id).xgAgainst+=Number(a.xg)||0;add(match.away_team_id).xgAgainst+=Number(h.xg)||0;}
+   if(h){const s=add(h.team_id);s.xgFor+=Number(h.xg)||0;s.xgotFor+=Number(h.xgot)||0;s.shots+=Number(h.shots)||0;s.xgShots+=Number(h.xg_shots)||0;s.matches++;}
+   if(a){const s=add(a.team_id);s.xgFor+=Number(a.xg)||0;s.xgotFor+=Number(a.xgot)||0;s.shots+=Number(a.shots)||0;s.xgShots+=Number(a.xg_shots)||0;s.matches++;}
+   if(h&&a){add(h.team_id).xgAgainst+=Number(a.xg)||0;add(a.team_id).xgAgainst+=Number(h.xg)||0;}
   }
   return {rows:[...totals.entries()].map(([id,v])=>({id,...v})).sort((a,b)=>b.xgFor-a.xgFor),covered};
  },[shotRows,competitionId,fit]);
