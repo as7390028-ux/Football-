@@ -788,15 +788,17 @@ function ModelReport({grid,lambdaHome,lambdaAway,outcomeOverride,modelName,sampl
             <div className="model-metric"><span>Under 2.5 goals</span><strong>{pct(p.under25)}</strong></div>
             <div className="model-metric"><span>Over 3.5 goals</span><strong>{pct(p.over35)}</strong></div>
             <div className="model-metric"><span>Under 3.5 goals</span><strong>{pct(p.under35)}</strong></div>
-            <div className="model-metric"><span>Both teams score</span><strong>{pct(p.bttsYes)}</strong></div>
-            <div className="model-metric"><span>Neither scores</span><strong>{pct(p.neitherScores)}</strong></div>
+            <div className="model-metric"><span>Neither team scores (0–0)</span><strong>{pct(p.neitherScores)}</strong></div>
+          </div>
+          <h3 className="result-heading">Both teams to score</h3>
+          <div className="model-metric-grid">
+            <div className="model-metric"><span>Yes — both teams score</span><strong>{pct(p.bttsYes)}</strong></div>
+            <div className="model-metric"><span>No — at least one team does not score</span><strong>{pct(p.bttsNo)}</strong></div>
           </div>
           <h3 className="result-heading">Team scoring distribution</h3>
           <div className="model-metric-grid">
             <div className="model-metric"><span>Home scores 1+</span><strong>{pct(p.home05)}</strong><small>2+: {pct(p.home15)} · 3+: {pct(p.home3)}</small></div>
             <div className="model-metric"><span>Away scores 1+</span><strong>{pct(p.away05)}</strong><small>2+: {pct(p.away15)} · 3+: {pct(p.away3)}</small></div>
-            <div className="model-metric"><span>Both teams score</span><strong>{pct(p.bttsYes)}</strong></div>
-            <div className="model-metric"><span>Neither team scores</span><strong>{pct(p.neitherScores)}</strong></div>
           </div>
           <h3 className="result-heading">Most probable exact scores</h3>
           <div className="model-score-grid">{rows.map(x=><div className="model-score-row" key={x.h+"-"+x.a}><strong>{x.h}–{x.a}</strong><span>{pct(x.v)}</span></div>)}</div>
