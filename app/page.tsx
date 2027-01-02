@@ -710,7 +710,39 @@ export default function Home() {
       }
       .team-identity{display:inline-flex;align-items:center;gap:9px;min-width:0}.team-crest{position:relative;display:inline-flex;align-items:center;justify-content:center;flex:0 0 27px;width:27px;height:27px;border-radius:50%;background:#292929;color:#eee;font-size:8px;font-weight:800;letter-spacing:.2px;overflow:hidden}.team-crest img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;padding:2px;background:#f4f4f4;border-radius:50%}.team-identity-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.matchscore .team-identity{justify-content:center}.matchscore .team-crest{width:34px;height:34px;flex-basis:34px}.matchscore .team-identity-name{white-space:normal}@media(max-width:700px){.team-crest{width:24px;height:24px;flex-basis:24px}.team-identity{gap:6px}}
     `}
-    </style>
+    
+      /* Model report redesign: restrained, readable, mobile-first */
+      .model-report{grid-column:span 12;overflow:hidden;background:#101010;border:1px solid #343434;border-radius:14px}
+      .model-report-head{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;padding:23px 24px;border-bottom:1px solid #303030;background:linear-gradient(120deg,#1c1c1c,#111)}
+      .model-kicker{font-size:9px;letter-spacing:2px;color:#999;font-weight:800}
+      .model-report-head h2{font-size:25px;letter-spacing:-.8px;margin:8px 0 4px}
+      .model-report-head p,.model-section-title p{font-size:11px;color:#999;margin:0;line-height:1.6}
+      .model-status{flex:0 0 auto;border:1px solid #444;border-radius:30px;padding:7px 10px;color:#ccc;font-size:9px;letter-spacing:.5px;text-transform:uppercase}
+      .model-report-body{padding:22px 24px}
+      .model-section{margin-bottom:24px}
+      .model-section-bottom{margin-bottom:18px}
+      .model-section-title{display:flex;align-items:flex-start;gap:12px;margin-bottom:15px}
+      .model-section-title>span{font-size:10px;color:#777;font-weight:800;padding-top:3px}
+      .model-section-title h3{font-size:14px;margin:0 0 4px;letter-spacing:-.2px}
+      .model-metric-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px}
+      .model-metric{min-width:0;padding:15px;background:#181818;border:1px solid #303030;border-radius:9px}
+      .model-metric-primary{background:#202020;border-color:#505050}
+      .model-metric span,.model-metric small{display:block;color:#aaa;font-size:10px;line-height:1.45}
+      .model-metric strong{display:block;font-size:25px;letter-spacing:-1px;font-variant-numeric:tabular-nums;margin:9px 0 5px;color:#f5f5f5}
+      .model-metric small{color:#777}
+      .model-empty{padding:17px;background:#181818;border:1px dashed #454545;border-radius:9px}
+      .model-empty strong{font-size:13px}
+      .model-empty p{font-size:11px;line-height:1.7;color:#999;margin:6px 0 0}
+      .model-coverage{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border:1px solid #303030;border-radius:9px;overflow:hidden}
+      .model-coverage>div{padding:15px;background:#171717;min-width:0}
+      .model-coverage>div+div{border-left:1px solid #303030}
+      .model-coverage strong,.model-coverage span{display:block;overflow-wrap:anywhere}
+      .model-coverage strong{font-size:17px;letter-spacing:-.4px;margin-bottom:5px}
+      .model-coverage span{font-size:10px;color:#999;line-height:1.5}
+      .model-disclaimer{margin:0;padding-top:14px;border-top:1px solid #292929;color:#858585;font-size:10px;line-height:1.7}
+      @media(max-width:700px){.model-report-head{padding:18px 15px;display:block}.model-report-head h2{font-size:22px}.model-status{display:inline-flex;margin-top:12px}.model-report-body{padding:17px 14px}.model-metric-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}.model-metric{padding:12px}.model-metric strong{font-size:22px}.model-coverage{grid-template-columns:1fr}.model-coverage>div+div{border-left:0;border-top:1px solid #303030}.model-coverage>div{padding:12px;display:flex;justify-content:space-between;gap:12px;align-items:center}.model-coverage strong{margin:0}.model-coverage span{text-align:right;max-width:55%}}
+
+</style>
   </main>;
 }
 
@@ -720,51 +752,31 @@ function TeamLabel({name,logo}:{name:string;logo?:string}) { const initials=Stri
 function Stat({value,label}:{value:unknown;label:string}) { return <div className="stat"><b>{value as any}</b><span>{label}</span></div>; }
 function Probability({label,value}:{label:string;value:number}) { return <div className="probability"><span>{label}</span><b>{pct(value)}</b></div>; }
 function ModelReport({grid,lambdaHome,lambdaAway,outcomeOverride,modelName,sampleCount,historical}:{grid:number[][]|null;lambdaHome:number;lambdaAway:number;outcomeOverride?:{home:number;draw:number;away:number};modelName:string;sampleCount:number;historical:null|{label:string;accuracy?:number;brier?:number;logLoss?:number;ece?:number;tested:number}}) {
-  if(!grid) return <div className="card span12"><h2>Model analysis</h2><div className="notice">A complete probability distribution cannot be calculated from the currently available inputs. Select valid teams or provide the missing model data.</div></div>;
-  const summary=probabilities(grid);
-  const total=grid.reduce((sum,row)=>sum+row.reduce((v,p)=>v+p,0),0);
-  const expectedHome=grid.reduce((sum,row,h)=>sum+row.reduce((v,p)=>v+h*p,0),0)/total;
-  const expectedAway=grid.reduce((sum,row)=>sum+row.reduce((v,p)=>v+p*row.indexOf(p),0),0);
-  const expectedAwayExact=grid.reduce((sum,row)=>sum+row.reduce((v,p,a)=>v+a*p,0),0)/total;
-  const totalVariance=grid.reduce((sum,row,h)=>sum+row.reduce((v,p,a)=>v+(h+a-(expectedHome+expectedAwayExact))**2*p,0),0)/total;
-  const totalSd=Math.sqrt(Math.max(0,totalVariance));
-  const thresholdRows=Array.from({length:9},(_,g)=>({label:g===8?"8+ goals":String(g),value:grid.reduce((sum,row,h)=>sum+row.reduce((v,p,a)=>v+(h+a===g?p:0),0),0)/total}));
-  const matrix=grid.map((row,h)=>({h,values:row.map((p,a)=>({a,p}))}));
-  const outcome=outcomeOverride||summary;
-  return <div className="card span12">
-    <div className="cardhead"><h2>{modelName} · complete model analysis</h2><span className="pill">Probability distribution</span></div>
-    {outcomeOverride&&<p className="small">Elo supplies the match-outcome estimate. Goal and scoreline distributions below use the separately labelled team-goal-rate Poisson calculation; Elo ratings alone do not estimate goal counts.</p>}
-    <div className="stats">
-      <Stat value={pct(outcome.home)} label="Home win probability"/>
-      <Stat value={pct(outcome.draw)} label="Draw probability"/>
-      <Stat value={pct(outcome.away)} label="Away win probability"/>
-      <Stat value={(expectedHome+expectedAwayExact).toFixed(2)} label="Expected total goals"/>
-      <Stat value={expectedHome.toFixed(2)} label="Expected home goals"/>
-      <Stat value={expectedAwayExact.toFixed(2)} label="Expected away goals"/>
-      <Stat value={pct(summary.bttsYes)} label="Both teams score"/>
-      <Stat value={pct(summary.atLeastOneScores)} label="At least one team scores"/><Stat value={pct(summary.neitherScores)} label="Neither team scores"/>
-      <Stat value={pct(summary.home05)} label="Home team scores 1+"/>
-      <Stat value={pct(summary.away05)} label="Away team scores 1+"/>
-      <Stat value={pct(summary.over15)} label="Total goals 2+ (over 1.5)"/>
-      <Stat value={pct(summary.over25)} label="Total goals 3+ (over 2.5)"/>
-      <Stat value={pct(summary.over35)} label="Total goals 4+ (over 3.5)"/>
-      <Stat value={pct(summary.under15)} label="Total goals 0–1"/>
-      <Stat value={pct(summary.under25)} label="Total goals 0–2"/>
-      <Stat value={pct(summary.under35)} label="Total goals 0–3"/>
-      <Stat value={pct(summary.home15)} label="Home team scores 2+"/>
-      <Stat value={pct(summary.home3)} label="Home team scores 3+"/>
-      <Stat value={pct(summary.away15)} label="Away team scores 2+"/>
-      <Stat value={pct(summary.away3)} label="Away team scores 3+"/>
+  const metrics = historical && historical.tested > 0 && historical.accuracy !== undefined;
+  return <section className="model-report span12">
+    <header className="model-report-head">
+      <div><span className="model-kicker">MODEL LAB / VALIDATION</span><h2>{modelName}</h2><p>Historical performance and statistical reliability</p></div>
+      <span className="model-status">{metrics ? "Validation available" : "Awaiting validation"}</span>
+    </header>
+    <div className="model-report-body">
+      <section className="model-section">
+        <div className="model-section-title"><span>01</span><div><h3>Evaluation summary</h3><p>Assess model quality using chronological, out-of-sample matches.</p></div></div>
+        {metrics ? <div className="model-metric-grid">
+          <div className="model-metric model-metric-primary"><span>1X2 classification accuracy</span><strong>{pct(historical!.accuracy!)}</strong><small>Correct outcomes across the test set</small></div>
+          <div className="model-metric"><span>Multiclass Brier score</span><strong>{historical!.brier?.toFixed(4) ?? "—"}</strong><small>Lower is better</small></div>
+          <div className="model-metric"><span>Log loss</span><strong>{historical!.logLoss?.toFixed(4) ?? "—"}</strong><small>Lower is better</small></div>
+          <div className="model-metric"><span>Expected calibration error</span><strong>{historical!.ece !== undefined ? pct(historical!.ece) : "—"}</strong><small>Lower is better</small></div>
+        </div> : <div className="model-empty"><strong>No validated results yet</strong><p>This model does not currently have a separately recorded chronological backtest. An unvalidated model output should not be treated as evidence of accuracy.</p></div>}
+      </section>
+      <section className="model-section model-section-bottom">
+        <div className="model-section-title"><span>02</span><div><h3>Data coverage</h3><p>Historical observations available to the model.</p></div></div>
+        <div className="model-coverage">
+          <div><strong>{sampleCount.toLocaleString()}</strong><span>Relevant historical team matches</span></div>
+          <div><strong>{metrics ? historical!.tested.toLocaleString() : "Not tested"}</strong><span>Out-of-sample evaluation matches</span></div>
+          <div><strong>{historical?.label ?? "Not available"}</strong><span>Validation method</span></div>
+        </div>
+      </section>
+      <p className="model-disclaimer">Educational model evaluation only. Reliable assessment requires a time-ordered holdout set, adequate sample size, comparison with a simple baseline, and regular recalibration. A successful build or a model-generated estimate does not establish predictive accuracy.</p>
     </div>
-    <h3 className="result-heading">Total-goal probability distribution</h3>
-    <div className="tablewrap"><table><thead><tr><th>Total goals</th><th className="num">Probability</th></tr></thead><tbody>{thresholdRows.map((x,i)=><tr key={x.label}><td>{x.label}</td><td className="num">{pct(i===8?Math.max(0,1-thresholdRows.slice(0,8).reduce((s,v)=>s+v.value,0)):x.value)}</td></tr>)}</tbody></table></div>
-    <h3 className="result-heading">Full exact-score probability matrix</h3>
-    <div className="tablewrap"><table><thead><tr><th>Home \ Away</th>{grid[0].map((_,a)=><th className="num" key={a}>{a}</th>)}</tr></thead><tbody>{matrix.map(row=><tr key={row.h}><th>{row.h}</th>{row.values.map(cell=><td className="num" key={cell.a}>{pct(cell.p/total)}</td>)}</tr>)}</tbody></table></div>
-    <h3 className="result-heading">Model confidence and uncertainty</h3>
-    <div className="stats"><Stat value={sampleCount.toLocaleString()} label="Relevant historical team matches"/><Stat value={totalSd.toFixed(2)} label="Total-goals standard deviation"/><Stat value={pct(1)} label="Normalised score-grid mass"/><Stat value={total.toFixed(4)} label="Unnormalised grid mass"/></div>
-    <p className="small">Uncertainty is shown as the spread of the modelled total-goal distribution, not as a guarantee or a subjective confidence score. Sample size indicates available historical support.</p>
-    <h3 className="result-heading">Historical accuracy and calibration</h3>
-    {historical&&historical.tested>0&&historical.accuracy!==undefined?<><p className="small">Out-of-sample chronological evaluation · {historical.label} · {historical.tested.toLocaleString()} tested matches.</p><div className="stats"><Stat value={pct(historical.accuracy)} label="1X2 classification accuracy"/><Stat value={historical.brier?.toFixed(4)??"—"} label="Multiclass Brier score (lower is better)"/><Stat value={historical.logLoss?.toFixed(4)??"—"} label="Log loss (lower is better)"/><Stat value={historical.ece!==undefined?pct(historical.ece):"—"} label="Expected calibration error (lower is better)"/></div></>:<div className="notice">No out-of-sample accuracy or calibration result is available for this model yet. Run the chronological validation in the Dixon–Coles tab; the current backtest reports Dixon–Coles and goal-rate baselines, not a separately validated xG or Elo model.</div>}
-  </div>;
+  </section>;
 }
-
