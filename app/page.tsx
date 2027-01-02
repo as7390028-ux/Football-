@@ -782,10 +782,14 @@ function ModelReport({grid,lambdaHome,lambdaAway,outcomeOverride,modelName,sampl
           </div>
           <h3 className="result-heading">Total-goal distribution</h3>
           <div className="model-metric-grid">
-            <div className="model-metric"><span>Over 1.5 goals</span><strong>{pct(p.over15)}</strong><small>Under 1.5: {pct(p.under15)}</small></div>
-            <div className="model-metric"><span>Over 2.5 goals</span><strong>{pct(p.over25)}</strong><small>Under 2.5: {pct(p.under25)}</small></div>
-            <div className="model-metric"><span>Over 3.5 goals</span><strong>{pct(p.over35)}</strong><small>Under 3.5: {pct(p.under35)}</small></div>
-            <div className="model-metric"><span>Both teams score</span><strong>{pct(p.bttsYes)}</strong><small>Neither scores: {pct(p.neitherScores)}</small></div>
+            <div className="model-metric"><span>Over 1.5 goals</span><strong>{pct(p.over15)}</strong></div>
+            <div className="model-metric"><span>Under 1.5 goals</span><strong>{pct(p.under15)}</strong></div>
+            <div className="model-metric"><span>Over 2.5 goals</span><strong>{pct(p.over25)}</strong></div>
+            <div className="model-metric"><span>Under 2.5 goals</span><strong>{pct(p.under25)}</strong></div>
+            <div className="model-metric"><span>Over 3.5 goals</span><strong>{pct(p.over35)}</strong></div>
+            <div className="model-metric"><span>Under 3.5 goals</span><strong>{pct(p.under35)}</strong></div>
+            <div className="model-metric"><span>Both teams score</span><strong>{pct(p.bttsYes)}</strong></div>
+            <div className="model-metric"><span>Neither scores</span><strong>{pct(p.neitherScores)}</strong></div>
           </div>
           <h3 className="result-heading">Team scoring distribution</h3>
           <div className="model-metric-grid">
